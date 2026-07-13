@@ -57,6 +57,7 @@ Presenter policy publishing uses a short-lived GateLM admin session token becaus
 npm run verify
 npm run test:e2e
 npm run test:load:fixture
+npm run test:smoke:upstash
 npm run test:smoke:real
 npm audit --audit-level=high
 ```
@@ -68,5 +69,7 @@ The E2E suite runs desktop and mobile Chromium projects. Production readiness al
 The authenticated presenter console shows configuration counts for Gateway credentials, shared Redis, Control Plane policy control, and deployment security. The readiness API returns booleans and counts only; it never returns URLs, prefixes, token lengths, or secret values.
 
 CI runs the TCP adapter contract against a real Redis service and the Upstash adapter contract against the official REST SDK with a local HTTP response mock. No Upstash account or secret is needed for tests.
+
+`test:smoke:upstash` requires the Upstash backend to be selected. It verifies the live REST database operations used by the store with uniquely prefixed temporary keys and deletes every probe key before exiting. It never prints the REST endpoint or token.
 
 `test:smoke:real` refuses to run unless both the local environment and target server report real mode. It requires configured Gateway and Redis groups, creates a closed-by-default session, opens it, sends exactly one audience request through Gateway, verifies HTTP 200 and one success counter, then closes the session. It can run against local HTTP before deployment; HTTPS deployment security remains a separate readiness requirement. It does not change GateLM Rate Limit policy.
