@@ -46,6 +46,7 @@ export type AudienceRequestResult = {
   source: "gateway";
   clientRequestId: string;
   serviceId: ServiceId;
+  fixtureId: string;
   status: number;
   outcome: "success" | "limited" | "failed";
   content: string | null;

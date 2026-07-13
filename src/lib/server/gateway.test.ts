@@ -25,6 +25,7 @@ describe("real Gateway adapter", () => {
 
     const result = await getGatewayAdapter().execute(
       AUDIENCE_SERVICES[0],
+      AUDIENCE_SERVICES[0].fixtures[0]!,
       "d824d188-07f3-498b-8f43-974b49f94cc4",
       false
     );
@@ -36,8 +37,17 @@ describe("real Gateway adapter", () => {
     expect(headers.Authorization).toBe("Bearer gateway-key-test-placeholder");
     expect(headers["X-GateLM-Feature-Id"]).toBe("customer-reply");
     expect(headers).not.toHaveProperty("X-GateLM-App-Token");
-    const body = JSON.parse(String(init?.body)) as { gate_lm: { cache: { mode: string } } };
+    const body = JSON.parse(String(init?.body)) as {
+      gate_lm: { cache: { mode: string } };
+      messages: Array<{ content: string }>;
+      metadata: { workFixtureId: string; workId: string };
+    };
     expect(body.gate_lm.cache.mode).toBe("bypass");
+    expect(body.messages[1]?.content).toBe(AUDIENCE_SERVICES[0].fixtures[0]!.prompt);
+    expect(body.metadata).toEqual({
+      workFixtureId: "customer-reply-01",
+      workId: "CUSTOMER_REPLY_001"
+    });
     expect(result).toMatchObject({ status: 200, outcome: "success", content: "실제 Gateway 응답" });
   });
 
@@ -52,7 +62,12 @@ describe("real Gateway adapter", () => {
       new Response(JSON.stringify({ error: { request_id: "request-test-429" } }), { status: 429 })
     );
 
-    const result = await getGatewayAdapter().execute(AUDIENCE_SERVICES[1], "client", false);
+    const result = await getGatewayAdapter().execute(
+      AUDIENCE_SERVICES[1],
+      AUDIENCE_SERVICES[1].fixtures[0]!,
+      "client",
+      false
+    );
     expect(result.status).toBe(429);
     expect(result.outcome).toBe("limited");
     expect(result.content).toContain("조직의 AI 사용량 정책");

@@ -20,7 +20,7 @@ The existing `LLMOps-Gateway` repository is a read-only contract reference. No s
 
 ## GateLM request contract
 
-Each accepted audience API request selects one allowlisted service fixture and performs one outbound Gateway fetch. The server adds:
+Each service owns ten safe, realistic fixtures. Card selection chooses a different fixture locally and does not call Gateway. The browser sends only an allowlisted `serviceId`, `fixtureId`, session code, and idempotency UUID; it never sends arbitrary prompt text. The server resolves that pair back to the authoritative fixture and performs one outbound Gateway fetch. The server adds:
 
 - `Authorization: Bearer <Gateway API Key>`
 - `X-GateLM-End-User-Id: <random audience client ID>`
@@ -38,6 +38,8 @@ The request body is text-only, non-streaming, and uses `gate_lm.cache.mode=bypas
 | 보고서 정리 | `report-editor` |
 | 공지사항 작성 | `notice-writer` |
 | 환불 안내 | `refund-guide` |
+
+The 60 stable work fixtures use unique `[WORK_ID:...]` markers. In fixture mode their deterministic responses come from the local development adapter. In real mode the configured Provider must resolve those work IDs; the Audience API never substitutes or fabricates a successful Gateway response.
 
 ## Result and counter semantics
 
@@ -76,6 +78,6 @@ The local session state changes only after the publish response verifies the req
 
 The Redis adapter is the required real-mode store for 30 to 100 participants and multiple Next.js instances. Local and same-EC2 deployments use the TCP adapter with a dedicated Compose service bound to host loopback on port `6381`, avoiding the GateLM Redis binding on `6380`, and an independent persistent volume. Vercel deployments use Upstash REST so serverless functions do not depend on a persistent TCP connection. Multiple Audience instances remain consistent when they use the same selected backend. External TCP Redis endpoints should use `rediss://`; the local memory adapter is intentionally fixture-only. Realtime display uses 1.5 to 2 second polling to avoid infrastructure-specific WebSocket state while keeping all counters authoritative in Redis.
 
-The fixture load verifier exercises 100 distinct audience cookies with two concurrent waves. It expects 100 HTTP 200 outcomes, then 100 HTTP 429 outcomes, and verifies Redis/store totals are exactly 200 total, 100 success, 100 limited, and zero failed. It aborts before sending requests when runtime mode is not `fixture`.
+The fixture load verifier exercises 100 distinct audience cookies and distributes requests across the 60 allowlisted fixtures in two concurrent waves. It expects 100 HTTP 200 outcomes, then 100 HTTP 429 outcomes, and verifies Redis/store totals are exactly 200 total, 100 success, 100 limited, and zero failed. It aborts before sending requests when runtime mode is not `fixture`.
 
 Presenter readiness is an authenticated, read-only view. It reports only configured counts and ready booleans for four groups; no configured URL, credential prefix, token length, or secret value crosses the server boundary.

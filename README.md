@@ -9,6 +9,7 @@ This repository is intentionally isolated from `LLMOps-Gateway`. Do not copy sou
 - Next.js App Router and TypeScript serve both audience and presenter experiences.
 - Browsers call only same-origin Audience API routes.
 - Server-only adapters call GateLM Gateway and Control Plane.
+- Each service has ten detailed, allowlisted work fixtures. Card selection and completed requests rotate fixtures without accepting free-form prompt input.
 - Redis stores session state, idempotency claims, request outcomes, public endpoint limits, and atomic statistics across instances.
 - Fixture mode uses deterministic local responses and is visibly labelled `DEV FIXTURE MODE`.
 
@@ -64,7 +65,7 @@ npm run test:smoke:real
 npm audit --audit-level=high
 ```
 
-The E2E suite runs desktop and mobile Chromium projects. Production readiness also requires a real Gateway smoke test that confirms one click maps to one Gateway request and that observed `200`/`429` results match GateLM invocation logs.
+The E2E suite runs desktop and mobile Chromium projects. It verifies that card selection rotates an allowlisted fixture without a Gateway call, while each processing click still maps to exactly one Gateway request. Production readiness also requires a real Gateway smoke test confirming that observed `200`/`429` results match GateLM invocation logs.
 
 `test:load:fixture` refuses to run in real mode. It creates 100 independent audience clients, verifies 100 successful fixture requests, activates fixture Rate Limit, verifies 100 limited requests, and checks the authoritative totals before closing the session.
 

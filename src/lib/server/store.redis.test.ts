@@ -33,6 +33,7 @@ describeRedis("standard Redis audience store", () => {
       source: "gateway",
       clientRequestId: requestId,
       serviceId: "customer-reply",
+      fixtureId: "customer-reply-01",
       status: 200,
       outcome: "success",
       content: "Redis integration response",

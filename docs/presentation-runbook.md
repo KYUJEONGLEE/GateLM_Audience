@@ -3,8 +3,8 @@
 ## GateLM setup
 
 1. Create one presentation company Project and one `사내 AI 업무 허브` Application.
-2. Configure a deterministic Mock Provider so every `[WORK_ID:...]` fixture returns a fixed provider response. Do not generate responses in the Audience API.
-3. Issue a dedicated Gateway API Key and Application token for this Application.
+2. Configure a deterministic Mock Provider so all 60 `[WORK_ID:...]` fixtures return their fixed provider responses. Do not generate responses in the Audience API.
+3. Issue a dedicated Project Gateway API Key. This Audience integration does not send an App Token.
 4. Publish the initial runtime config with application Rate Limit disabled and exact cache disabled.
 5. Use a Rate Limit low enough for 30 to 100 participants to reach naturally during the presentation. The default Audience setting is 20 requests per minute.
 6. Create a short-lived tenant-admin session immediately before the event for Control Plane policy publishing.
@@ -33,6 +33,6 @@
 ## After the event
 
 1. Close the active session.
-2. Disable or revoke the dedicated Gateway API Key and Application token.
+2. Disable or revoke the dedicated Gateway API Key.
 3. Revoke the short-lived Control Plane admin session.
 4. Remove deployment secrets and Redis session data according to the event retention policy.

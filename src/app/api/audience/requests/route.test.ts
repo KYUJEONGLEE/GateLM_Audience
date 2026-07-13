@@ -32,6 +32,12 @@ describe("audience request route", () => {
     expect(second.status).toBe(200);
     expect(secondBody.replayed).toBe(true);
     expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "customer-reply" }),
+      expect.objectContaining({ id: "customer-reply-01", workId: "CUSTOMER_REPLY_001" }),
+      clientId,
+      false
+    );
     expect(stats.totals).toEqual({ total: 1, success: 1, limited: 0, failed: 0 });
   });
 
@@ -63,9 +69,27 @@ describe("audience request route", () => {
     expect(response.status).toBe(423);
     expect(execute).not.toHaveBeenCalled();
   });
+
+  it("rejects a fixture that is not allowlisted for the selected service", async () => {
+    const execute = vi.fn<GatewayAdapter["execute"]>();
+    setGatewayAdapterForTests({ execute });
+    const session = await getAudienceStore().createSession();
+    await getAudienceStore().updateSession(session.id, { access: "OPEN" });
+
+    const response = await POST(
+      requestFor(session.code, clientRequestId, "email-translation-01")
+    );
+
+    expect(response.status).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
+  });
 });
 
-function requestFor(sessionCode: string, requestId: string) {
+function requestFor(
+  sessionCode: string,
+  requestId: string,
+  fixtureId = "customer-reply-01"
+) {
   return new NextRequest("http://localhost:3100/api/audience/requests", {
     method: "POST",
     headers: {
@@ -75,6 +99,7 @@ function requestFor(sessionCode: string, requestId: string) {
     },
     body: JSON.stringify({
       clientRequestId: requestId,
+      fixtureId,
       sessionCode,
       serviceId: "customer-reply"
     })

@@ -18,9 +18,16 @@ export function StatusPill({ state }: { state: OperationalState }) {
 }
 
 export function RuntimeModePill({ mode }: { mode: RuntimeMode }) {
+  const isFixture = mode === "fixture";
+
   return (
     <span className="mode-pill" data-mode={mode}>
-      {mode === "fixture" ? "DEV FIXTURE MODE" : "LIVE GATELM"}
+      <span className="mode-label-full">
+        {isFixture ? "DEV FIXTURE MODE" : "LIVE GATELM"}
+      </span>
+      <span className="mode-label-compact">
+        {isFixture ? "FIXTURE" : "LIVE"}
+      </span>
     </span>
   );
 }

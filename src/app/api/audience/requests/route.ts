@@ -11,11 +11,15 @@ import {
   toErrorResponse
 } from "@/lib/server/http";
 import { getAudienceStore } from "@/lib/server/store";
-import { AUDIENCE_SERVICE_BY_ID } from "@/lib/shared/services";
+import {
+  AUDIENCE_SERVICE_BY_ID,
+  getAudienceFixture
+} from "@/lib/shared/services";
 import { SERVICE_IDS, getOperationalState, type AudienceRequestResult } from "@/lib/shared/types";
 
 const requestSchema = z.object({
   clientRequestId: z.string().uuid(),
+  fixtureId: z.string().regex(/^[a-z0-9-]{1,64}$/),
   sessionCode: z.string().regex(/^[2-9A-HJ-NP-Z]{6}$/),
   serviceId: z.enum(SERVICE_IDS)
 }).strict();
@@ -31,6 +35,15 @@ export async function POST(request: NextRequest) {
     const parsed = requestSchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {
       throw new HttpInputError(400, "invalid_request", "허용되지 않은 요청입니다.");
+    }
+
+    const service = AUDIENCE_SERVICE_BY_ID.get(parsed.data.serviceId);
+    if (!service) {
+      throw new HttpInputError(400, "service_not_allowed", "허용되지 않은 업무 서비스입니다.");
+    }
+    const fixture = getAudienceFixture(service, parsed.data.fixtureId);
+    if (!fixture) {
+      throw new HttpInputError(400, "fixture_not_allowed", "허용되지 않은 업무 요청입니다.");
     }
 
     const store = getAudienceStore();
@@ -80,13 +93,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const service = AUDIENCE_SERVICE_BY_ID.get(parsed.data.serviceId);
-    if (!service) {
-      throw new HttpInputError(400, "service_not_allowed", "허용되지 않은 업무 서비스입니다.");
-    }
-
     const gateway = await getGatewayAdapter().execute(
       service,
+      fixture,
       clientId,
       session.rateLimitActive
     );
@@ -94,6 +103,7 @@ export async function POST(request: NextRequest) {
       source: "gateway",
       clientRequestId: parsed.data.clientRequestId,
       serviceId: service.id,
+      fixtureId: fixture.id,
       ...gateway
     };
     await store.recordRequestResult(session.id, result);

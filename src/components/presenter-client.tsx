@@ -343,12 +343,12 @@ export function PresenterClient() {
           <section className="presenter-top-grid">
             <div className="session-panel">
               <div className="section-title-row">
-                <div><span className="eyebrow">참여 세션</span><h2>{session.code}</h2></div>
+                <div><span className="eyebrow">Audience access</span><h2>청중 참여</h2></div>
                 <button className="secondary-button" disabled={busyAction === "create"} onClick={createSession} type="button"><Plus size={16} />새 세션</button>
               </div>
               <div className="qr-block">
                 {qrDataUrl ? (
-                  <Image alt={`참여 세션 ${session.code} QR 코드`} height={210} priority src={qrDataUrl} unoptimized width={210} />
+                  <Image alt={`참여 세션 ${session.code} QR 코드`} height={184} priority src={qrDataUrl} unoptimized width={184} />
                 ) : (
                   <div className="qr-placeholder"><LoaderCircle className="spin" /></div>
                 )}
@@ -400,7 +400,10 @@ export function PresenterClient() {
                   disabled={Boolean(busyAction)}
                   onClick={() => control(session.rateLimitActive ? "rate-limit-disable" : "rate-limit-enable")}
                   type="button"
-                ><span />{session.rateLimitActive ? "ACTIVE" : "INACTIVE"}</button>
+                >
+                  <span aria-hidden="true" className="toggle-track"><span /></span>
+                  <span className="toggle-label">{session.rateLimitActive ? "ACTIVE" : "INACTIVE"}</span>
+                </button>
               </div>
               <button className="danger-button" disabled={Boolean(busyAction)} onClick={() => control("emergency-stop")} type="button"><OctagonAlert size={18} />긴급 중지</button>
             </div>
@@ -408,17 +411,19 @@ export function PresenterClient() {
 
           {message && <div className="inline-message wide" data-tone={message.tone}>{message.text}</div>}
 
-          {readiness && <ReadinessPanel readiness={readiness} />}
+          <div className="presenter-data-grid">
+            {readiness && <ReadinessPanel readiness={readiness} />}
 
-          <section className="metrics-section">
-            <div className="section-title-row"><div><span className="eyebrow">Gateway outcomes</span><h2>실시간 요청 집계</h2></div><span className="polling-label"><span />LIVE</span></div>
-            <div className="metric-grid">
-              <Metric icon={Gauge} label="전체 요청" value={stats.totals.total} />
-              <Metric icon={CheckCircle2} label="정상 처리" tone="success" value={stats.totals.success} />
-              <Metric icon={Ban} label="정책 제한" tone="limited" value={stats.totals.limited} />
-              <Metric icon={XCircle} label="처리 실패" tone="failed" value={stats.totals.failed} />
-            </div>
-          </section>
+            <section className="metrics-section">
+              <div className="section-title-row"><div><span className="eyebrow">Gateway outcomes</span><h2>실시간 요청 집계</h2></div><span className="polling-label"><span />LIVE</span></div>
+              <div className="metric-grid">
+                <Metric icon={Gauge} label="전체 요청" value={stats.totals.total} />
+                <Metric icon={CheckCircle2} label="정상 처리" tone="success" value={stats.totals.success} />
+                <Metric icon={Ban} label="정책 제한" tone="limited" value={stats.totals.limited} />
+                <Metric icon={XCircle} label="처리 실패" tone="failed" value={stats.totals.failed} />
+              </div>
+            </section>
+          </div>
 
           <section className="service-stats-section">
             <div className="section-title-row"><div><span className="eyebrow">By service</span><h2>서비스별 결과</h2></div></div>
@@ -428,7 +433,7 @@ export function PresenterClient() {
                 <tbody>
                   {AUDIENCE_SERVICES.map((service) => {
                     const row = stats.byService[service.id];
-                    return <tr key={service.id}><td><strong>{service.name}</strong><span>{service.department}</span></td><td>{row.total}</td><td>{row.success}</td><td>{row.limited}</td><td>{row.failed}</td></tr>;
+                    return <tr key={service.id}><td><strong>{service.name}</strong><span>{service.department}</span></td><td>{row.total}</td><td className="stat-success">{row.success}</td><td className="stat-limited">{row.limited}</td><td className="stat-failed">{row.failed}</td></tr>;
                   })}
                 </tbody>
               </table>
@@ -443,10 +448,10 @@ export function PresenterClient() {
 }
 
 const READINESS_LABELS: Record<ReadinessGroupId, string> = {
-  gateway: "Gateway credentials",
-  "shared-state": "Shared Redis",
-  "policy-control": "Policy control",
-  "deployment-origin": "Deployment security"
+  gateway: "Gateway 연결",
+  "shared-state": "공유 Redis",
+  "policy-control": "정책 제어",
+  "deployment-origin": "배포 보안"
 };
 
 const READINESS_ICONS = {

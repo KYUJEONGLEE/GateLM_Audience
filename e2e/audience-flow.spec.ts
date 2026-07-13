@@ -34,19 +34,35 @@ test("one audience action becomes one request, then GateLM policy produces 429",
   const audience = await context.newPage();
   collectConsoleErrors(audience, consoleErrors);
   let audienceRequestCount = 0;
+  const requestedFixtureIds: string[] = [];
   audience.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/api/audience/requests")) {
       audienceRequestCount += 1;
+      const payload = request.postDataJSON() as { fixtureId?: string };
+      if (payload.fixtureId) requestedFixtureIds.push(payload.fixtureId);
     }
   });
 
   await audience.goto(`/join/${code}`);
   const processButton = audience.getByRole("button", { name: "AI로 처리하기" });
   await expect(processButton).toBeEnabled();
+  const fixtureText = audience.getByTestId("request-fixture-text");
+  const initialFixtureText = await fixtureText.textContent();
+  await audience.getByRole("button", { name: /고객 문의 답변/ }).click();
+  await expect.poll(() => fixtureText.textContent()).not.toBe(initialFixtureText);
+  expect(audienceRequestCount).toBe(0);
+
+  const submittedFixtureText = await fixtureText.textContent();
+  const submittedFixtureLabel = await audience.getByTestId("request-fixture-label").textContent();
   await processButton.click();
   await expect(audience.getByText("HTTP 200")).toBeVisible();
+  await expect(audience.locator(".result-request-context")).toContainText(
+    submittedFixtureLabel ?? ""
+  );
+  await expect.poll(() => fixtureText.textContent()).not.toBe(submittedFixtureText);
   await expect(audience.getByText("1", { exact: true }).first()).toBeVisible();
   expect(audienceRequestCount).toBe(1);
+  expect(requestedFixtureIds).toHaveLength(1);
 
   await expect(page.locator('.metric-card[data-tone="success"] > strong')).toHaveText("1");
   await page.getByRole("button", { name: "INACTIVE" }).click();
@@ -59,6 +75,8 @@ test("one audience action becomes one request, then GateLM policy produces 429",
     audience.getByText("조직의 AI 사용량 정책에 따라 새로운 AI 업무 요청을 처리할 수 없습니다")
   ).toBeVisible();
   expect(audienceRequestCount).toBe(2);
+  expect(requestedFixtureIds).toHaveLength(2);
+  expect(requestedFixtureIds[1]).not.toBe(requestedFixtureIds[0]);
 
   await expect(page.locator('.metric-card[data-tone="limited"] > strong')).toHaveText("1");
   await expect(page.locator('.metric-card[data-tone="default"] > strong')).toHaveText("2");

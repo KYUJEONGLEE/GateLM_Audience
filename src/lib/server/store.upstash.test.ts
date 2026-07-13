@@ -39,6 +39,7 @@ describe("Upstash REST audience store", () => {
       source: "gateway",
       clientRequestId: requestId,
       serviceId: "meeting-summary",
+      fixtureId: "meeting-summary-01",
       status: 429,
       outcome: "limited",
       content: null,

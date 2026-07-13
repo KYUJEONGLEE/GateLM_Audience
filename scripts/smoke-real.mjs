@@ -58,6 +58,7 @@ try {
     },
     body: JSON.stringify({
       clientRequestId: randomUUID(),
+      fixtureId: "customer-reply-01",
       sessionCode: session.code,
       serviceId: "customer-reply"
     })

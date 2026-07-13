@@ -89,8 +89,18 @@ try {
 }
 
 async function runWave(cookies) {
+  const serviceIds = [
+    "customer-reply",
+    "meeting-summary",
+    "email-translation",
+    "report-editor",
+    "notice-writer",
+    "refund-guide"
+  ];
   return Promise.all(
     cookies.map(async (cookie, index) => {
+      const serviceId = serviceIds[index % serviceIds.length];
+      const fixtureNumber = (Math.floor(index / serviceIds.length) % 10) + 1;
       const response = await api("/api/audience/requests", {
         method: "POST",
         headers: {
@@ -99,15 +109,9 @@ async function runWave(cookies) {
         },
         body: JSON.stringify({
           clientRequestId: randomUUID(),
+          fixtureId: `${serviceId}-${String(fixtureNumber).padStart(2, "0")}`,
           sessionCode: session.code,
-          serviceId: [
-            "customer-reply",
-            "meeting-summary",
-            "email-translation",
-            "report-editor",
-            "notice-writer",
-            "refund-guide"
-          ][index % 6]
+          serviceId
         })
       });
       return response.response.status;

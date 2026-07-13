@@ -1,7 +1,10 @@
 import "server-only";
 
 import { getServerEnv } from "@/lib/server/env";
-import type { AudienceService } from "@/lib/shared/services";
+import type {
+  AudienceFixture,
+  AudienceService
+} from "@/lib/shared/services";
 
 const POLICY_LIMIT_MESSAGE =
   "조직의 AI 사용량 정책에 따라 새로운 AI 업무 요청을 처리할 수 없습니다";
@@ -18,6 +21,7 @@ export type GatewayExecution = {
 export interface GatewayAdapter {
   execute(
     service: AudienceService,
+    fixture: AudienceFixture,
     endUserId: string,
     fixtureRateLimitActive: boolean
   ): Promise<GatewayExecution>;
@@ -26,6 +30,7 @@ export interface GatewayAdapter {
 class FixtureGatewayAdapter implements GatewayAdapter {
   async execute(
     service: AudienceService,
+    fixture: AudienceFixture,
     _endUserId: string,
     fixtureRateLimitActive: boolean
   ): Promise<GatewayExecution> {
@@ -36,7 +41,7 @@ class FixtureGatewayAdapter implements GatewayAdapter {
         status: 429,
         outcome: "limited",
         content: POLICY_LIMIT_MESSAGE,
-        gatewayRequestId: `fixture-${service.id}-limited`,
+        gatewayRequestId: `fixture-${fixture.id}-limited`,
         latencyMs: elapsed(startedAt)
       };
     }
@@ -44,8 +49,8 @@ class FixtureGatewayAdapter implements GatewayAdapter {
     return {
       status: 200,
       outcome: "success",
-      content: service.fixtureResponse,
-      gatewayRequestId: `fixture-${service.id}-success`,
+      content: fixture.fixtureResponse,
+      gatewayRequestId: `fixture-${fixture.id}-success`,
       latencyMs: elapsed(startedAt)
     };
   }
@@ -54,6 +59,7 @@ class FixtureGatewayAdapter implements GatewayAdapter {
 class RealGatewayAdapter implements GatewayAdapter {
   async execute(
     service: AudienceService,
+    fixture: AudienceFixture,
     endUserId: string
   ): Promise<GatewayExecution> {
     const env = getServerEnv();
@@ -82,14 +88,17 @@ class RealGatewayAdapter implements GatewayAdapter {
             {
               role: "system",
               content:
-                "You are an internal business assistant. Follow the fixed task exactly and keep the answer concise."
+                "You are an internal business assistant. Use only the facts in the approved request. Do not invent dates, amounts, policies, names, or commitments. Follow the requested language, tone, and format, and return only the final deliverable."
             },
-            { role: "user", content: service.prompt }
+            { role: "user", content: fixture.prompt }
           ],
           temperature: 0.2,
-          max_tokens: 256,
+          max_tokens: 420,
           stream: false,
-          metadata: { workFixtureId: service.id },
+          metadata: {
+            workFixtureId: fixture.id,
+            workId: fixture.workId
+          },
           gate_lm: {
             cache: { mode: "bypass" },
             routing: { mode: "auto" },
