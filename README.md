@@ -45,6 +45,8 @@ Do not set either Upstash value with a `NEXT_PUBLIC_` prefix. The Docker and Ups
 
 Set `AUDIENCE_RUNTIME_MODE=real`, choose one `REDIS_BACKEND`, and configure that backend's credentials plus the Gateway and canonical origin variables from `.env.example`. `GATELM_GATEWAY_BASE_URL` and `GATELM_CONTROL_PLANE_BASE_URL` must use HTTPS in production. Use `rediss://` when a TCP Redis endpoint is outside the private host, Docker network, or VPC boundary. Upstash REST URLs must use HTTPS.
 
+On Vercel, keep System Environment Variables enabled and omit `APP_ORIGIN`. Preview deployments use the deployment-specific `VERCEL_URL`, while Production uses `VERCEL_PROJECT_PRODUCTION_URL`. A manually configured `APP_ORIGIN` still takes precedence for custom domains and non-Vercel hosts.
+
 Vercel deployment requires GateLM Gateway to be reachable from the internet over HTTPS. Presenter-driven policy publishing additionally requires a securely reachable Control Plane endpoint; otherwise Audience requests can run but the presenter Rate Limit control fails closed.
 
 GateLM Gateway authentication uses `Authorization: Bearer <Project Gateway API Key>`. The Gateway resolves the Project's default active Application from that key. The Audience server also adds the per-service `X-GateLM-Feature-Id`; credentials are never returned to browsers or logged. Use a dedicated presentation Project with exactly one active Application so the resolved Application is deterministic.

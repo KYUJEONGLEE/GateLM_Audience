@@ -1,5 +1,6 @@
 import "server-only";
 
+import { resolveAppOrigin } from "@/lib/server/env";
 import type { DeploymentReadiness, ReadinessGroup } from "@/lib/shared/readiness";
 
 export function getDeploymentReadiness(): DeploymentReadiness {
@@ -20,7 +21,14 @@ export function getDeploymentReadiness(): DeploymentReadiness {
     isUuid(process.env.GATELM_APPLICATION_ID)
   ]);
   const deploymentOrigin = group("deployment-origin", [
-    isSecureUrl(process.env.APP_ORIGIN),
+    isSecureUrl(
+      resolveAppOrigin({
+        APP_ORIGIN: process.env.APP_ORIGIN,
+        VERCEL_ENV: process.env.VERCEL_ENV,
+        VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+        VERCEL_URL: process.env.VERCEL_URL
+      })
+    ),
     isConfigured(process.env.PRESENTER_SECRET)
   ]);
 

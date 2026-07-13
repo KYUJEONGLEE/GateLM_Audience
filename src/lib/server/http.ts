@@ -2,7 +2,7 @@ import "server-only";
 
 import type { NextRequest } from "next/server";
 
-import { getServerEnv } from "@/lib/server/env";
+import { getServerEnv, resolveAppOrigin } from "@/lib/server/env";
 
 const JSON_HEADERS = {
   "Cache-Control": "no-store, max-age=0",
@@ -62,8 +62,7 @@ export function assertSameOrigin(request: NextRequest) {
     throw new HttpInputError(403, "invalid_origin", "요청 출처가 올바르지 않습니다.");
   }
 
-  const configuredOrigin = getServerEnv().APP_ORIGIN;
-  const expectedOrigin = configuredOrigin ? new URL(configuredOrigin).origin : request.nextUrl.origin;
+  const expectedOrigin = resolveAppOrigin(getServerEnv()) ?? request.nextUrl.origin;
   if (providedOrigin !== expectedOrigin) {
     throw new HttpInputError(403, "origin_mismatch", "허용되지 않은 요청 출처입니다.");
   }

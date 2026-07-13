@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getServerEnv, resetEnvCacheForTests } from "@/lib/server/env";
+import { getServerEnv, resetEnvCacheForTests, resolveAppOrigin } from "@/lib/server/env";
 
 describe("Redis backend environment validation", () => {
   it("requires REDIS_URL only for the TCP backend", () => {
@@ -54,6 +54,29 @@ describe("Redis backend environment validation", () => {
     process.env.REDIS_URL = "https://not-a-redis-endpoint.example.test";
     resetEnvCacheForTests();
     expect(() => getServerEnv()).toThrow("Server environment configuration is invalid.");
+  });
+
+  it("uses the generated Vercel URL for preview origin checks", () => {
+    setBaseRealEnvironment();
+    delete process.env.APP_ORIGIN;
+    process.env.VERCEL_ENV = "preview";
+    process.env.VERCEL_URL = "gatelm-audience-preview.vercel.app";
+    process.env.REDIS_BACKEND = "tcp";
+    process.env.REDIS_URL = "redis://127.0.0.1:6381";
+    resetEnvCacheForTests();
+
+    const env = getServerEnv();
+    expect(resolveAppOrigin(env)).toBe("https://gatelm-audience-preview.vercel.app");
+  });
+
+  it("uses the stable project URL for production origin checks", () => {
+    expect(
+      resolveAppOrigin({
+        VERCEL_ENV: "production",
+        VERCEL_PROJECT_PRODUCTION_URL: "gatelm-audience.vercel.app",
+        VERCEL_URL: "gatelm-audience-build.vercel.app"
+      })
+    ).toBe("https://gatelm-audience.vercel.app");
   });
 });
 
