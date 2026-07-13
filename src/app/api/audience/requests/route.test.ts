@@ -1,0 +1,82 @@
+import { NextRequest } from "next/server";
+import { describe, expect, it, vi } from "vitest";
+
+import { POST } from "@/app/api/audience/requests/route";
+import { AUDIENCE_COOKIE_NAME } from "@/lib/server/audience-cookie";
+import { setGatewayAdapterForTests, type GatewayAdapter } from "@/lib/server/gateway";
+import { getAudienceStore } from "@/lib/server/store";
+
+const clientId = "957b1580-351a-4adf-8753-eb4e154191ef";
+const clientRequestId = "35b1ef79-2d57-491a-aa93-f8d706a0319e";
+
+describe("audience request route", () => {
+  it("maps a click to one Gateway call and replays the same idempotency key without recounting", async () => {
+    const execute = vi.fn<GatewayAdapter["execute"]>().mockResolvedValue({
+      status: 200,
+      outcome: "success",
+      content: "Gateway success",
+      gatewayRequestId: "request-1",
+      latencyMs: 12
+    });
+    setGatewayAdapterForTests({ execute });
+    const store = getAudienceStore();
+    const session = await store.createSession();
+    await store.updateSession(session.id, { access: "OPEN" });
+
+    const first = await POST(requestFor(session.code, clientRequestId));
+    const second = await POST(requestFor(session.code, clientRequestId));
+    const secondBody = (await second.json()) as { replayed: boolean };
+    const stats = await store.getStats(session.id);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(secondBody.replayed).toBe(true);
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(stats.totals).toEqual({ total: 1, success: 1, limited: 0, failed: 0 });
+  });
+
+  it("propagates a Gateway 429 and counts it only as a policy limit", async () => {
+    setGatewayAdapterForTests({
+      execute: vi.fn().mockResolvedValue({
+        status: 429,
+        outcome: "limited",
+        content: "policy",
+        gatewayRequestId: "request-429",
+        latencyMs: 8
+      })
+    });
+    const store = getAudienceStore();
+    const session = await store.createSession();
+    await store.updateSession(session.id, { access: "OPEN", rateLimitActive: true });
+
+    const response = await POST(requestFor(session.code, clientRequestId));
+    const stats = await store.getStats(session.id);
+    expect(response.status).toBe(429);
+    expect(stats.totals).toEqual({ total: 1, success: 0, limited: 1, failed: 0 });
+  });
+
+  it("does not call Gateway when the session is closed", async () => {
+    const execute = vi.fn<GatewayAdapter["execute"]>();
+    setGatewayAdapterForTests({ execute });
+    const session = await getAudienceStore().createSession();
+    const response = await POST(requestFor(session.code, clientRequestId));
+    expect(response.status).toBe(423);
+    expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+function requestFor(sessionCode: string, requestId: string) {
+  return new NextRequest("http://localhost:3100/api/audience/requests", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: `${AUDIENCE_COOKIE_NAME}=${clientId}`,
+      Origin: "http://localhost:3100"
+    },
+    body: JSON.stringify({
+      clientRequestId: requestId,
+      sessionCode,
+      serviceId: "customer-reply"
+    })
+  });
+}

@@ -1,0 +1,17 @@
+services:
+  audience-redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:${AUDIENCE_REDIS_PORT:-6381}:6379"
+    volumes:
+      - audience-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  audience-redis-data:

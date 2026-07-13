@@ -1,0 +1,38 @@
+# Presentation runbook
+
+## GateLM setup
+
+1. Create one presentation company Project and one `사내 AI 업무 허브` Application.
+2. Configure a deterministic Mock Provider so every `[WORK_ID:...]` fixture returns a fixed provider response. Do not generate responses in the Audience API.
+3. Issue a dedicated Gateway API Key and Application token for this Application.
+4. Publish the initial runtime config with application Rate Limit disabled and exact cache disabled.
+5. Use a Rate Limit low enough for 30 to 100 participants to reach naturally during the presentation. The default Audience setting is 20 requests per minute.
+6. Create a short-lived tenant-admin session immediately before the event for Control Plane policy publishing.
+
+## Preflight
+
+1. Configure every real-mode environment variable from `.env.example` in the deployment secret manager and select `REDIS_BACKEND=tcp` or `REDIS_BACKEND=upstash`.
+2. For TCP, start the dedicated Redis service with `npm run redis:up` and verify `docker compose exec audience-redis redis-cli ping` returns `PONG`. For Vercel, connect Upstash and verify both server-only REST variables are configured.
+3. Verify Gateway and Control Plane URLs use HTTPS. Use `rediss://` for TCP Redis outside the private deployment network; Upstash uses its HTTPS REST endpoint.
+4. Run `npm run verify`, `npm run test:e2e`, and `npm audit --audit-level=high`.
+5. Run `npm run test:smoke:real` and confirm its one request creates one GateLM invocation log with `featureId=customer-reply`.
+6. Create a fresh session, scan its QR code on a separate mobile device, and confirm one click creates one GateLM invocation log with the selected feature ID.
+7. Confirm a normal request returns HTTP 200 and the provider's deterministic response.
+8. Activate Rate Limit and confirm a later request returns a real Gateway HTTP 429 and increments only the limited counter.
+9. Deactivate Rate Limit and close the session before the audience enters.
+
+## Live sequence
+
+1. Create a new session and show the QR code.
+2. Open the session and start the challenge.
+3. Let several audience requests complete with HTTP 200.
+4. Activate GateLM Rate Limit from the presenter console.
+5. Keep the same audience action visible while new requests become HTTP 429.
+6. End the challenge and close the session. Use emergency stop if the audience endpoint must close immediately.
+
+## After the event
+
+1. Close the active session.
+2. Disable or revoke the dedicated Gateway API Key and Application token.
+3. Revoke the short-lived Control Plane admin session.
+4. Remove deployment secrets and Redis session data according to the event retention policy.
