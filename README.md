@@ -59,6 +59,7 @@ Presenter policy publishing uses a short-lived GateLM admin session token becaus
 ```powershell
 npm run verify
 npm run test:e2e
+npm run test:load:audience -- --session G4EFL2
 npm run test:load:fixture
 npm run test:smoke:upstash
 npm run test:smoke:real
@@ -68,6 +69,16 @@ npm audit --audit-level=high
 The E2E suite runs desktop and mobile Chromium projects. It verifies that card selection rotates an allowlisted fixture without a Gateway call, while each processing click still maps to exactly one Gateway request. Production readiness also requires a real Gateway smoke test confirming that observed `200`/`429` results match GateLM invocation logs.
 
 `test:load:fixture` refuses to run in real mode. It creates 100 independent audience clients, verifies 100 successful fixture requests, activates fixture Rate Limit, verifies 100 limited requests, and checks the authoritative totals before closing the session.
+
+`test:load:audience` models the live room: by default 50 independent audience clients each stay active for 20 to 40 seconds, poll session state every two seconds, and make 8 to 12 sequential request clicks. Every click uses a unique id, is sent exactly once, and can cause at most one Gateway request. The script reports Gateway 429 responses separately from Audience API throttles and refuses external or real-mode targets unless the operator supplies the explicit confirmation flags shown by `--help`.
+
+For a deployed rehearsal, first confirm that the dedicated presentation Project uses the intended Mock Provider, create and open a fresh session, then run:
+
+```powershell
+npm run test:load:audience -- --origin https://gatelm-audience.vercel.app --session ABCDEF --confirm-host gatelm-audience.vercel.app --allow-real-gateway
+```
+
+Real mode can reach a billable Provider. The script does not authenticate as the presenter or change GateLM policy; use the presenter console to activate Rate Limit during the 20-to-40-second request window.
 
 The authenticated presenter console shows configuration counts for Gateway credentials, shared Redis, Control Plane policy control, and deployment security. The readiness API returns booleans and counts only; it never returns URLs, prefixes, token lengths, or secret values.
 

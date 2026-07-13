@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:load:audience": "node scripts/load-audience.mjs",
     "test:load:fixture": "node --env-file=.env.local scripts/load-fixture.mjs",
     "test:smoke:upstash": "node --env-file=.env.local scripts/smoke-upstash.mjs",
     "test:smoke:real": "node --env-file=.env.local scripts/smoke-real.mjs",

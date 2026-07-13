@@ -80,4 +80,6 @@ The Redis adapter is the required real-mode store for 30 to 100 participants and
 
 The fixture load verifier exercises 100 distinct audience cookies and distributes requests across the 60 allowlisted fixtures in two concurrent waves. It expects 100 HTTP 200 outcomes, then 100 HTTP 429 outcomes, and verifies Redis/store totals are exactly 200 total, 100 success, 100 limited, and zero failed. It aborts before sending requests when runtime mode is not `fixture`.
 
+The live-room load simulator uses an existing open session and defaults to 50 distinct audience cookies. Each participant reproduces the two-second session poll and sends 8 to 12 sequential, non-retried request POSTs over a randomized 20-to-40-second window. The public 12-request fixed window therefore remains a guardrail rather than masking GateLM outcomes. Reports distinguish Gateway 429 results, which increment authoritative statistics, from Audience API throttles, which never reach Gateway. External targets require an exact hostname confirmation and real mode requires a separate explicit acknowledgement.
+
 Presenter readiness is an authenticated, read-only view. It reports only configured counts and ready booleans for four groups; no configured URL, credential prefix, token length, or secret value crosses the server boundary.

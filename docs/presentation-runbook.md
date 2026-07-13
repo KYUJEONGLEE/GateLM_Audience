@@ -30,6 +30,16 @@
 5. Keep the same audience action visible while new requests become HTTP 429.
 6. End the challenge and close the session. Use emergency stop if the audience endpoint must close immediately.
 
+## 50-person rehearsal
+
+1. Confirm the presentation Project is routed to the deterministic Mock Provider before generating load.
+2. Create a fresh session, open it, and start the challenge in the presenter console.
+3. Run `npm run test:load:audience -- --origin https://gatelm-audience.vercel.app --session ABCDEF --confirm-host gatelm-audience.vercel.app --allow-real-gateway`.
+4. Leave Rate Limit inactive for the first results and confirm Gateway HTTP 200 counts increase.
+5. Activate Rate Limit while the simulator is still running and confirm later results move to the Gateway 429 count, not the Audience throttle count.
+6. Treat any Audience 429, Gateway failure, poll failure, or network failure in the final report as a rehearsal failure to investigate.
+7. Close the session and disable Rate Limit after the run.
+
 ## After the event
 
 1. Close the active session.
