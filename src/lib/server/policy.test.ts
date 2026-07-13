@@ -3,29 +3,57 @@ import { describe, expect, it, vi } from "vitest";
 import { resetEnvCacheForTests } from "@/lib/server/env";
 import { getPolicyAdapter, resetPolicyAdapterForTests } from "@/lib/server/policy";
 
+const routingPolicy = {
+  mode: "auto",
+  routes: {
+    general: {
+      simple: { modelRefs: ["mock:mock-fast"] },
+      complex: { modelRefs: ["mock:mock-quality"] }
+    },
+    code: {
+      simple: { modelRefs: ["mock:mock-fast"] },
+      complex: { modelRefs: ["mock:mock-quality"] }
+    },
+    translation: {
+      simple: { modelRefs: ["mock:mock-fast"] },
+      complex: { modelRefs: ["mock:mock-quality"] }
+    },
+    summarization: {
+      simple: { modelRefs: ["mock:mock-fast"] },
+      complex: { modelRefs: ["mock:mock-quality"] }
+    },
+    reasoning: {
+      simple: { modelRefs: ["mock:mock-fast"] },
+      complex: { modelRefs: ["mock:mock-quality"] }
+    }
+  }
+} as const;
+
 const activeConfig = {
-  rateLimit: { enabled: false, limit: 100 },
+  schemaVersion: "gatelm.active-runtime-config.v2",
+  rateLimit: {
+    enabled: false,
+    limit: 100,
+    algorithm: "fixed_window",
+    scope: "application",
+    windowSeconds: 60
+  },
   budgetPolicy: {
     enabled: true,
     enforcementMode: "warn",
-    warningThresholdPercent: 80,
-    restrictHighQualityOnBudgetRisk: false
+    warningThresholdPercent: 80
   },
-  cachePolicy: { enabled: true, ttlSeconds: 300 },
+  cachePolicy: { enabled: true, ttlSeconds: 300, type: "exact" },
   promptCapturePolicy: { enabled: false, mode: "disabled", maxChars: 1000 },
   responseCapturePolicy: { enabled: false, mode: "disabled", maxChars: 1000 },
   routingPolicy: {
-    defaultProvider: "mock",
-    defaultModel: "mock-fast",
-    lowCostProvider: "mock",
-    lowCostModel: "mock-fast",
-    highQualityProvider: "mock",
-    highQualityModel: "mock-quality",
-    fallbackProvider: "mock",
-    fallbackModel: "mock-fast",
-    shortPromptMaxChars: 400
+    ...routingPolicy,
+    schemaVersion: "gatelm.routing-policy.v2",
+    bootstrapState: "mock_bootstrap",
+    routingPolicyHash: `sha256:${"a".repeat(64)}`
   },
   safetyPolicy: {
+    mode: "enforce",
     detectors: [{ type: "api_key", enabled: true, action: "block", placeholder: "[BLOCKED]" }]
   },
   models: [
@@ -88,7 +116,7 @@ describe("Control Plane policy adapter", () => {
     };
     expect(draft.rateLimit).toEqual({ enabled: true, limit: 20 });
     expect(draft.cachePolicy).toEqual({ enabled: false, ttlSeconds: 300 });
-    expect(draft.routingPolicy).toEqual(activeConfig.routingPolicy);
+    expect(draft.routingPolicy).toEqual(routingPolicy);
     expect(draft.models).toEqual(activeConfig.models);
     const headers = draftInit?.headers as Record<string, string>;
     expect(headers.Cookie).toMatch(/^gatelm_session=/);

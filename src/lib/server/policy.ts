@@ -12,6 +12,26 @@ const detectorSchema = z.object({
   placeholder: z.string()
 });
 
+const routingCellSchema = z.object({
+  modelRefs: z.array(z.string().min(1)).min(1)
+});
+
+const routingDifficultySchema = z.object({
+  simple: routingCellSchema,
+  complex: routingCellSchema
+});
+
+const routingPolicySchema = z.object({
+  mode: z.enum(["auto", "manual"]),
+  routes: z.object({
+    general: routingDifficultySchema,
+    code: routingDifficultySchema,
+    translation: routingDifficultySchema,
+    summarization: routingDifficultySchema,
+    reasoning: routingDifficultySchema
+  })
+});
+
 const activeConfigSchema = z.object({
   rateLimit: z.object({ enabled: z.boolean(), limit: z.number().int().positive() }),
   budgetPolicy: z.object({
@@ -34,17 +54,7 @@ const activeConfigSchema = z.object({
     mode: z.enum(["disabled", "raw_full"]),
     maxChars: z.number().int().positive()
   }),
-  routingPolicy: z.object({
-    defaultProvider: z.string().min(1),
-    defaultModel: z.string().min(1),
-    lowCostProvider: z.string().min(1),
-    lowCostModel: z.string().min(1),
-    highQualityProvider: z.string().optional(),
-    highQualityModel: z.string().optional(),
-    fallbackProvider: z.string().min(1),
-    fallbackModel: z.string().min(1),
-    shortPromptMaxChars: z.number().int().positive()
-  }),
+  routingPolicy: routingPolicySchema,
   safetyPolicy: z.object({ detectors: z.array(detectorSchema).min(1) }),
   models: z
     .array(
