@@ -31,6 +31,7 @@ export type ServiceStats = {
 };
 
 export type StatsSnapshot = {
+  activeAudienceCount: number;
   totals: ServiceStats;
   byService: Record<ServiceId, ServiceStats>;
 };
@@ -68,6 +69,7 @@ export function emptyServiceStats(): ServiceStats {
 
 export function emptyStatsSnapshot(): StatsSnapshot {
   return {
+    activeAudienceCount: 0,
     totals: emptyServiceStats(),
     byService: Object.fromEntries(
       SERVICE_IDS.map((serviceId) => [serviceId, emptyServiceStats()])

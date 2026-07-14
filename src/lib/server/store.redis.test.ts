@@ -41,9 +41,15 @@ describeRedis("standard Redis audience store", () => {
       latencyMs: 12
     };
     await store.recordRequestResult(session.id, result);
+    const now = Date.now();
+    await store.touchAudiencePresence(session.id, "client-a", now);
+    await store.touchAudiencePresence(session.id, "client-a", now);
+    await store.touchAudiencePresence(session.id, "client-b", now - 1_000);
+    await store.touchAudiencePresence(session.id, "stale-client", now - 16_000);
 
     expect(await store.getRequestResult(session.id, requestId)).toEqual(result);
     expect(await store.getStats(session.id)).toMatchObject({
+      activeAudienceCount: 2,
       totals: { total: 1, success: 1, limited: 0, failed: 0 },
       byService: {
         "customer-reply": { total: 1, success: 1, limited: 0, failed: 0 }

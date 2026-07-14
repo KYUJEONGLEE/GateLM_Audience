@@ -48,6 +48,9 @@ test("one audience action becomes one request, then GateLM policy produces 429",
   await audience.goto(`/join/${code}`);
   await expect(audience.locator(".service-card")).toHaveCount(6);
   await expectNoHorizontalOverflow(audience);
+  await page.bringToFront();
+  await expect(page.getByTestId("active-audience-count")).toHaveText("1");
+  await audience.bringToFront();
 
   const fixtureText = audience.getByTestId("request-fixture-text");
   const initialFixtureText = await fixtureText.textContent();

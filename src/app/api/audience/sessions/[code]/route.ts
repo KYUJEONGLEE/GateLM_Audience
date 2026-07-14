@@ -21,7 +21,8 @@ export async function GET(
     );
   }
 
-  const session = await getAudienceStore().getSessionByCode(parsed.data);
+  const store = getAudienceStore();
+  const session = await store.getSessionByCode(parsed.data);
   if (!session) {
     return NextResponse.json(
       { error: { code: "session_not_found", message: "참여 세션을 찾을 수 없습니다." } },
@@ -40,6 +41,7 @@ export async function GET(
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );
-  ensureAudienceClientCookie(request, response);
+  const clientId = ensureAudienceClientCookie(request, response);
+  await store.touchAudiencePresence(session.id, clientId);
   return response;
 }

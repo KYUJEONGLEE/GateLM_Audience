@@ -1253,6 +1253,18 @@ p {
   font-weight: 750;
 }
 
+.metric-card > div > span {
+  min-width: 0;
+}
+
+.metric-card > div small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted-light);
+  font-size: 8px;
+  font-weight: 650;
+}
+
 .metric-card > strong {
   display: block;
   margin-top: 7px;
@@ -1262,6 +1274,12 @@ p {
 }
 
 .metric-card[data-tone="success"]::before { background: var(--success); }
+.metric-card[data-tone="presence"] {
+  grid-column: 1 / -1;
+  background: #f5fbfa;
+}
+.metric-card[data-tone="presence"]::before { background: var(--brand); }
+.metric-card[data-tone="presence"] > div { color: var(--brand); }
 .metric-card[data-tone="limited"]::before { background: var(--warning); }
 .metric-card[data-tone="failed"]::before { background: var(--danger); }
 .metric-card[data-tone="success"] > div { color: var(--success); }

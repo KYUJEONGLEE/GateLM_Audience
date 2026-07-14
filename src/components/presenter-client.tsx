@@ -417,6 +417,14 @@ export function PresenterClient() {
             <section className="metrics-section">
               <div className="section-title-row"><div><span className="eyebrow">Gateway outcomes</span><h2>실시간 요청 집계</h2></div><span className="polling-label"><span />LIVE</span></div>
               <div className="metric-grid">
+                <Metric
+                  hint="최근 15초 기준"
+                  icon={UsersRound}
+                  label="현재 접속"
+                  tone="presence"
+                  value={stats.activeAudienceCount}
+                  valueTestId="active-audience-count"
+                />
                 <Metric icon={Gauge} label="전체 요청" value={stats.totals.total} />
                 <Metric icon={CheckCircle2} label="정상 처리" tone="success" value={stats.totals.success} />
                 <Metric icon={Ban} label="정책 제한" tone="limited" value={stats.totals.limited} />
@@ -491,17 +499,21 @@ function Metric({
   icon: Icon,
   label,
   value,
+  hint,
+  valueTestId,
   tone = "default"
 }: {
   icon: typeof Gauge;
   label: string;
   value: number;
-  tone?: "default" | "success" | "limited" | "failed";
+  hint?: string;
+  valueTestId?: string;
+  tone?: "default" | "presence" | "success" | "limited" | "failed";
 }) {
   return (
     <div className="metric-card" data-tone={tone}>
-      <div><Icon size={19} /><span>{label}</span></div>
-      <strong>{value.toLocaleString("ko-KR")}</strong>
+      <div><Icon size={19} /><span>{label}{hint && <small>{hint}</small>}</span></div>
+      <strong data-testid={valueTestId}>{value.toLocaleString("ko-KR")}</strong>
     </div>
   );
 }

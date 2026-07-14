@@ -8,6 +8,7 @@ describe("Upstash REST audience store", () => {
   it("uses the same session, idempotency, statistics, and fixed-window contract", async () => {
     const strings = new Map<string, string>();
     const hashes = new Map<string, Map<string, string>>();
+    const sortedSets = new Map<string, Map<string, number>>();
     const windows = new Map<string, number>();
     const requestedUrls: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -16,7 +17,9 @@ describe("Upstash REST audience store", () => {
       const batched = Array.isArray(parsed[0]);
       const commands = (batched ? parsed : [parsed]) as unknown[][];
       const results = commands.map((command) => ({
-        result: encodeUpstashResult(executeRedisCommand(command, strings, hashes, windows))
+        result: encodeUpstashResult(
+          executeRedisCommand(command, strings, hashes, sortedSets, windows)
+        )
       }));
       return new Response(JSON.stringify(batched ? results : results[0]), {
         status: 200,
@@ -47,9 +50,15 @@ describe("Upstash REST audience store", () => {
       latencyMs: 8
     };
     await store.recordRequestResult(session.id, result);
+    const now = Date.now();
+    await store.touchAudiencePresence(session.id, "client-a", now - 1_000);
+    await store.touchAudiencePresence(session.id, "client-a", now);
+    await store.touchAudiencePresence(session.id, "client-b", now - 2_000);
+    await store.touchAudiencePresence(session.id, "stale-client", now - 16_000);
 
     expect(await store.getRequestResult(session.id, requestId)).toEqual(result);
     expect(await store.getStats(session.id)).toMatchObject({
+      activeAudienceCount: 2,
       totals: { total: 1, success: 0, limited: 1, failed: 0 },
       byService: {
         "meeting-summary": { total: 1, success: 0, limited: 1, failed: 0 }
@@ -76,6 +85,7 @@ function executeRedisCommand(
   rawCommand: unknown[],
   strings: Map<string, string>,
   hashes: Map<string, Map<string, string>>,
+  sortedSets: Map<string, Map<string, number>>,
   windows: Map<string, number>
 ) {
   const [rawName, ...args] = rawCommand;
@@ -112,6 +122,32 @@ function executeRedisCommand(
     hash.set(field, String(next));
     hashes.set(key, hash);
     return next;
+  }
+  if (name === "zadd") {
+    const key = String(args[0]);
+    const sortedSet = sortedSets.get(key) ?? new Map<string, number>();
+    sortedSet.set(String(args[2]), Number(args[1]));
+    sortedSets.set(key, sortedSet);
+    return 1;
+  }
+  if (name === "zremrangebyscore") {
+    const key = String(args[0]);
+    const max = Number(args[2]);
+    const sortedSet = sortedSets.get(key) ?? new Map<string, number>();
+    let removed = 0;
+    for (const [member, score] of sortedSet) {
+      if (score <= max) {
+        sortedSet.delete(member);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+  if (name === "zcard") {
+    return sortedSets.get(String(args[0]))?.size ?? 0;
+  }
+  if (name === "expire") {
+    return 1;
   }
   if (name === "eval") {
     const key = String(args[2]);

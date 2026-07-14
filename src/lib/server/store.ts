@@ -18,6 +18,8 @@ import {
 const PREFIX = "gatelm-audience:v1";
 const REQUEST_CLAIM_SECONDS = 10 * 60;
 const REQUEST_RESULT_SECONDS = 60 * 60;
+const AUDIENCE_ACTIVE_WINDOW_MS = 15_000;
+const AUDIENCE_PRESENCE_SECONDS = 60;
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const FIXED_WINDOW_SCRIPT = `
   local count = redis.call('INCR', KEYS[1])
@@ -48,6 +50,7 @@ export interface AudienceStore {
   claimRequest(sessionId: string, requestId: string): Promise<boolean>;
   getRequestResult(sessionId: string, requestId: string): Promise<AudienceRequestResult | null>;
   recordRequestResult(sessionId: string, result: AudienceRequestResult): Promise<void>;
+  touchAudiencePresence(sessionId: string, clientId: string, seenAtMs?: number): Promise<void>;
   getStats(sessionId: string): Promise<StatsSnapshot>;
   consumeFixedWindow(
     bucket: string,
@@ -129,8 +132,19 @@ class MemoryAudienceStore implements AudienceStore {
     this.state.stats.set(sessionId, snapshot);
   }
 
+  async touchAudiencePresence(sessionId: string, clientId: string, seenAtMs = Date.now()) {
+    const presence = this.state.presence.get(sessionId) ?? new Map<string, number>();
+    presence.set(clientId, seenAtMs);
+    this.state.presence.set(sessionId, presence);
+  }
+
   async getStats(sessionId: string) {
-    return structuredClone(this.state.stats.get(sessionId) ?? emptyStatsSnapshot());
+    const snapshot = structuredClone(this.state.stats.get(sessionId) ?? emptyStatsSnapshot());
+    snapshot.activeAudienceCount = countActiveMemoryAudience(
+      this.state.presence.get(sessionId),
+      Date.now() - AUDIENCE_ACTIVE_WINDOW_MS
+    );
+    return snapshot;
   }
 
   async consumeFixedWindow(bucket: string, limit: number, windowSeconds: number) {
@@ -170,6 +184,13 @@ interface AudienceRedisBackend {
     serializedResult: string,
     ttlSeconds: number
   ): Promise<void>;
+  touchPresence(
+    key: string,
+    clientId: string,
+    seenAtMs: number,
+    ttlSeconds: number
+  ): Promise<void>;
+  countPresence(key: string, activeAfterMs: number): Promise<number>;
   consumeFixedWindow(key: string, windowSeconds: number): Promise<[number, number]>;
   close(): Promise<void>;
 }
@@ -268,14 +289,30 @@ export class RedisAudienceStore implements AudienceStore {
     );
   }
 
+  async touchAudiencePresence(sessionId: string, clientId: string, seenAtMs = Date.now()) {
+    await this.redis.touchPresence(
+      presenceKey(sessionId),
+      clientId,
+      seenAtMs,
+      AUDIENCE_PRESENCE_SECONDS
+    );
+  }
+
   async getStats(sessionId: string) {
-    const [totals, ...services] = await Promise.all([
+    const [totals, services, activeAudienceCount] = await Promise.all([
       this.redis.getHash(totalsKey(sessionId)),
-      ...SERVICE_IDS.map((serviceId) =>
-        this.redis.getHash(serviceStatsKey(sessionId, serviceId))
+      Promise.all(
+        SERVICE_IDS.map((serviceId) =>
+          this.redis.getHash(serviceStatsKey(sessionId, serviceId))
+        )
+      ),
+      this.redis.countPresence(
+        presenceKey(sessionId),
+        Date.now() - AUDIENCE_ACTIVE_WINDOW_MS
       )
     ]);
     return {
+      activeAudienceCount,
       totals: deserializeStats(totals),
       byService: Object.fromEntries(
         SERVICE_IDS.map((serviceId, index) => [serviceId, deserializeStats(services[index])])
@@ -354,6 +391,23 @@ class TcpRedisBackend implements AudienceRedisBackend {
     }
     transaction.set(resultStorageKey, serializedResult, { EX: ttlSeconds });
     await transaction.exec();
+  }
+
+  async touchPresence(key: string, clientId: string, seenAtMs: number, ttlSeconds: number) {
+    await (await this.getRedis())
+      .multi()
+      .zAdd(key, { score: seenAtMs, value: clientId })
+      .expire(key, ttlSeconds)
+      .exec();
+  }
+
+  async countPresence(key: string, activeAfterMs: number) {
+    const result = await (await this.getRedis())
+      .multi()
+      .zRemRangeByScore(key, 0, activeAfterMs - 1)
+      .zCard(key)
+      .exec();
+    return Number(result[1] ?? 0);
   }
 
   async consumeFixedWindow(key: string, windowSeconds: number) {
@@ -444,6 +498,23 @@ class UpstashRedisBackend implements AudienceRedisBackend {
     await transaction.exec();
   }
 
+  async touchPresence(key: string, clientId: string, seenAtMs: number, ttlSeconds: number) {
+    await this.redis
+      .multi()
+      .zadd(key, { score: seenAtMs, member: clientId })
+      .expire(key, ttlSeconds)
+      .exec();
+  }
+
+  async countPresence(key: string, activeAfterMs: number) {
+    const result = await this.redis
+      .multi()
+      .zremrangebyscore(key, "-inf", activeAfterMs - 1)
+      .zcard(key)
+      .exec();
+    return Number(result[1] ?? 0);
+  }
+
   async consumeFixedWindow(key: string, windowSeconds: number) {
     const response = await this.redis.eval<[number], [number, number]>(
       FIXED_WINDOW_SCRIPT,
@@ -463,6 +534,7 @@ type MemoryState = {
   claims: Set<string>;
   results: Map<string, AudienceRequestResult>;
   stats: Map<string, StatsSnapshot>;
+  presence: Map<string, Map<string, number>>;
   windows: Map<string, { count: number; expiresAt: number }>;
 };
 
@@ -493,8 +565,10 @@ export function getAudienceStore(): AudienceStore {
       claims: new Set(),
       results: new Map(),
       stats: new Map(),
+      presence: new Map(),
       windows: new Map()
     };
+    globalThis.__gatelmAudienceMemoryState.presence ??= new Map();
     globalThis.__gatelmAudienceStore = new MemoryAudienceStore(
       globalThis.__gatelmAudienceMemoryState
     );
@@ -530,6 +604,19 @@ export function resetAudienceStoreForTests() {
 function incrementStats(stats: ServiceStats, result: AudienceRequestResult) {
   stats.total += 1;
   stats[result.outcome] += 1;
+}
+
+function countActiveMemoryAudience(
+  presence: Map<string, number> | undefined,
+  activeAfterMs: number
+) {
+  if (!presence) return 0;
+  for (const [clientId, seenAtMs] of presence) {
+    if (seenAtMs < activeAfterMs) {
+      presence.delete(clientId);
+    }
+  }
+  return presence.size;
 }
 
 function parseFixedWindowResponse(response: unknown): [number, number] {
@@ -617,6 +704,10 @@ function totalsKey(sessionId: string) {
 
 function serviceStatsKey(sessionId: string, serviceId: ServiceId) {
   return `${PREFIX}:stats:${sessionId}:service:${serviceId}`;
+}
+
+function presenceKey(sessionId: string) {
+  return `${PREFIX}:presence:${sessionId}`;
 }
 
 function windowKey(bucket: string) {

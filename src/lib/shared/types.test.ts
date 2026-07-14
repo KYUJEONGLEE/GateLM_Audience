@@ -23,6 +23,7 @@ describe("session state", () => {
 
   it("creates independent zero counters for every service", () => {
     const stats = emptyStatsSnapshot();
+    expect(stats.activeAudienceCount).toBe(0);
     stats.byService["customer-reply"].total = 1;
     expect(stats.byService["meeting-summary"].total).toBe(0);
   });
