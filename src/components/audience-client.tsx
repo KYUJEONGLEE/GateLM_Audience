@@ -234,27 +234,46 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
         </section>
 
         <section className="request-workspace" aria-live="polite">
-          <div className="request-heading">
-            <div>
-              <span className="request-stage">{result ? "다음 체험 요청" : "체험 요청"}</span>
-              <span className="eyebrow" data-testid="request-fixture-label">
-                {selectedFixture.requestLabel}
-              </span>
-              <h2>{selected.name}</h2>
+          <div className="next-request-block">
+            <div className="request-heading">
+              <div>
+                <span className="request-stage">{result ? "다음 요청" : "체험 요청"}</span>
+                <span className="eyebrow" data-testid="request-fixture-label">
+                  {selectedFixture.requestLabel}
+                </span>
+                <h2>{selected.name}</h2>
+              </div>
+              <span className="approved-label"><Check size={14} /> 준비된 예시</span>
             </div>
-            <span className="approved-label"><Check size={14} /> 준비된 예시</span>
-          </div>
-          <div className="request-fixture">
-            <span>서비스 입력</span>
-            <p data-testid="request-fixture-text">{selectedFixture.requestText}</p>
-          </div>
+            <div className="request-fixture">
+              <span>{result ? "새 서비스 입력" : "서비스 입력"}</span>
+              <p data-testid="request-fixture-text">{selectedFixture.requestText}</p>
+            </div>
 
-          {isClosed && (
-            <div className="notice-box" data-tone="neutral">
-              <LockKeyhole aria-hidden="true" size={19} />
-              <div><strong>현재 요청이 닫혀 있습니다</strong><span>발표자가 세션을 열면 처리할 수 있습니다.</span></div>
-            </div>
-          )}
+            {isClosed && (
+              <div className="notice-box" data-tone="neutral">
+                <LockKeyhole aria-hidden="true" size={19} />
+                <div><strong>현재 요청이 닫혀 있습니다</strong><span>발표자가 세션을 열면 처리할 수 있습니다.</span></div>
+              </div>
+            )}
+
+            {error && (
+              <div className="notice-box" data-tone="danger">
+                <RotateCcw aria-hidden="true" size={19} />
+                <div><strong>처리하지 못했습니다</strong><span>{error.message}</span></div>
+              </div>
+            )}
+
+            <button
+              className="primary-action"
+              disabled={submitting || isClosed || !clientReady}
+              onClick={submitRequest}
+              type="button"
+            >
+              {submitting ? <LoaderCircle className="spin" size={19} /> : <Send size={19} />}
+              {submitting ? "GateLM에서 처리 중" : selected.actionLabel}
+            </button>
+          </div>
 
           {result && (
             <div className="result-box" data-outcome={result.outcome}>
@@ -266,35 +285,22 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
                 </div>
                 {resultFixture && (
                   <div className="result-request-context">
-                    <span>처리한 요청</span>
+                    <span>요청한 서비스 입력</span>
                     <strong>{resultFixture.requestLabel}</strong>
+                    <p data-testid="result-fixture-text">{resultFixture.requestText}</p>
                   </div>
                 )}
-                <p>
-                  {result.status === 429
-                    ? "조직의 AI 사용량 정책에 따라 새로운 AI 서비스 요청을 처리할 수 없습니다"
-                    : result.content}
-                </p>
+                <div className="result-answer">
+                  <span>AI 응답</span>
+                  <p>
+                    {result.status === 429
+                      ? "조직의 AI 사용량 정책에 따라 새로운 AI 서비스 요청을 처리할 수 없습니다"
+                      : result.content}
+                  </p>
+                </div>
               </div>
             </div>
           )}
-
-          {error && (
-            <div className="notice-box" data-tone="danger">
-              <RotateCcw aria-hidden="true" size={19} />
-              <div><strong>처리하지 못했습니다</strong><span>{error.message}</span></div>
-            </div>
-          )}
-
-          <button
-            className="primary-action"
-            disabled={submitting || isClosed || !clientReady}
-            onClick={submitRequest}
-            type="button"
-          >
-            {submitting ? <LoaderCircle className="spin" size={19} /> : <Send size={19} />}
-            {submitting ? "GateLM에서 처리 중" : selected.actionLabel}
-          </button>
         </section>
       </div>
     </main>

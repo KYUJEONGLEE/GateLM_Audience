@@ -64,14 +64,19 @@ test("one audience action becomes one request, then GateLM policy produces 429",
   await expect(audience.locator(".result-request-context")).toContainText(
     submittedFixtureLabel ?? ""
   );
+  await expect
+    .poll(() => audience.getByTestId("result-fixture-text").textContent())
+    .toBe(submittedFixtureText);
   await expect.poll(() => fixtureText.textContent()).not.toBe(submittedFixtureText);
   await expect(audience.getByText("1", { exact: true }).first()).toBeVisible();
   expect(audienceRequestCount).toBe(1);
   expect(requestedFixtureIds).toHaveLength(1);
 
+  await page.bringToFront();
   await expect(page.locator('.metric-card[data-tone="success"] > strong')).toHaveText("1");
   await page.getByRole("button", { name: "INACTIVE" }).click();
   await expect(page.getByRole("button", { name: "ACTIVE" })).toBeVisible();
+  await audience.bringToFront();
   await expect(audience.getByText("RATE LIMIT ACTIVE", { exact: true })).toBeVisible();
 
   await processButton.click();
@@ -83,6 +88,7 @@ test("one audience action becomes one request, then GateLM policy produces 429",
   expect(requestedFixtureIds).toHaveLength(2);
   expect(requestedFixtureIds[1]).not.toBe(requestedFixtureIds[0]);
 
+  await page.bringToFront();
   await expect(page.locator('.metric-card[data-tone="limited"] > strong')).toHaveText("1");
   await expect(page.locator('.metric-card[data-tone="default"] > strong')).toHaveText("2");
   expect(consoleErrors).toEqual([]);
