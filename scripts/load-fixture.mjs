@@ -93,9 +93,9 @@ async function runWave(cookies) {
     "customer-reply",
     "meeting-summary",
     "email-translation",
-    "report-editor",
-    "notice-writer",
-    "refund-guide"
+    "daily-fortune",
+    "recipe-recommender",
+    "smart-completion"
   ];
   return Promise.all(
     cookies.map(async (cookie, index) => {

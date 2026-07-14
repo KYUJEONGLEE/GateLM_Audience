@@ -7,7 +7,7 @@ import type {
 } from "@/lib/shared/services";
 
 const POLICY_LIMIT_MESSAGE =
-  "조직의 AI 사용량 정책에 따라 새로운 AI 업무 요청을 처리할 수 없습니다";
+  "조직의 AI 사용량 정책에 따라 새로운 AI 서비스 요청을 처리할 수 없습니다";
 const MAX_GATEWAY_RESPONSE_BYTES = 256 * 1024;
 
 export type GatewayExecution = {
@@ -88,7 +88,7 @@ class RealGatewayAdapter implements GatewayAdapter {
             {
               role: "system",
               content:
-                "You are an internal business assistant. Use only the facts in the approved request. Do not invent dates, amounts, policies, names, or commitments. Follow the requested language, tone, and format, and return only the final deliverable."
+                "You are the selected AI service. Follow the approved request exactly. For factual tasks, use only the supplied facts and do not invent dates, amounts, policies, names, or commitments. For creative or recommendation tasks, obey every stated constraint and do not present uncertain claims as facts. Return only the requested result."
             },
             { role: "user", content: fixture.prompt }
           ],

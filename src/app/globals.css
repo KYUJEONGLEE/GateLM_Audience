@@ -407,19 +407,19 @@ p {
   --service-soft: #f0ecf8;
 }
 
-.service-card[data-service="report-editor"] {
-  --service-color: #3e7558;
-  --service-soft: #eaf3ed;
+.service-card[data-service="daily-fortune"] {
+  --service-color: #a14f78;
+  --service-soft: #faedf3;
 }
 
-.service-card[data-service="notice-writer"] {
-  --service-color: #9b601b;
-  --service-soft: #fbf1e4;
+.service-card[data-service="recipe-recommender"] {
+  --service-color: #a45e19;
+  --service-soft: #fbf0e2;
 }
 
-.service-card[data-service="refund-guide"] {
-  --service-color: #a54c61;
-  --service-soft: #faedf0;
+.service-card[data-service="smart-completion"] {
+  --service-color: #39755f;
+  --service-soft: #e9f3ee;
 }
 
 .service-card:hover:not(:disabled) {

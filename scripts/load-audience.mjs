@@ -6,9 +6,9 @@ const SERVICE_IDS = [
   "customer-reply",
   "meeting-summary",
   "email-translation",
-  "report-editor",
-  "notice-writer",
-  "refund-guide"
+  "daily-fortune",
+  "recipe-recommender",
+  "smart-completion"
 ];
 const MAX_PARTICIPANTS = 100;
 const MAX_REQUESTS_PER_PARTICIPANT = 12;

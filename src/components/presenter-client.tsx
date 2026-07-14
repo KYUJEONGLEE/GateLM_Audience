@@ -429,11 +429,11 @@ export function PresenterClient() {
             <div className="section-title-row"><div><span className="eyebrow">By service</span><h2>서비스별 결과</h2></div></div>
             <div className="stats-table-wrap">
               <table className="stats-table">
-                <thead><tr><th>AI 업무 서비스</th><th>요청</th><th>성공</th><th>429</th><th>실패</th></tr></thead>
+                <thead><tr><th>AI 서비스</th><th>요청</th><th>성공</th><th>429</th><th>실패</th></tr></thead>
                 <tbody>
                   {AUDIENCE_SERVICES.map((service) => {
                     const row = stats.byService[service.id];
-                    return <tr key={service.id}><td><strong>{service.name}</strong><span>{service.department}</span></td><td>{row.total}</td><td className="stat-success">{row.success}</td><td className="stat-limited">{row.limited}</td><td className="stat-failed">{row.failed}</td></tr>;
+                    return <tr key={service.id}><td><strong>{service.name}</strong><span>{service.category}</span></td><td>{row.total}</td><td className="stat-success">{row.success}</td><td className="stat-limited">{row.limited}</td><td className="stat-failed">{row.failed}</td></tr>;
                   })}
                 </tbody>
               </table>

@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const presenterSecret = "test-only-presenter-secret-at-least-32-characters";
+const presenterSecret =
+  process.env.E2E_PRESENTER_SECRET ??
+  "test-only-presenter-secret-at-least-32-characters";
 
 test("one audience action becomes one request, then GateLM policy produces 429", async ({
   context,
@@ -44,11 +46,14 @@ test("one audience action becomes one request, then GateLM policy produces 429",
   });
 
   await audience.goto(`/join/${code}`);
-  const processButton = audience.getByRole("button", { name: "AI로 처리하기" });
-  await expect(processButton).toBeEnabled();
+  await expect(audience.locator(".service-card")).toHaveCount(6);
+  await expectNoHorizontalOverflow(audience);
+
   const fixtureText = audience.getByTestId("request-fixture-text");
   const initialFixtureText = await fixtureText.textContent();
-  await audience.getByRole("button", { name: /고객 문의 답변/ }).click();
+  await audience.getByRole("button", { name: /오늘의 운세/ }).click();
+  const processButton = audience.getByRole("button", { name: "오늘 운세 보기" });
+  await expect(processButton).toBeEnabled();
   await expect.poll(() => fixtureText.textContent()).not.toBe(initialFixtureText);
   expect(audienceRequestCount).toBe(0);
 
@@ -72,7 +77,7 @@ test("one audience action becomes one request, then GateLM policy produces 429",
   await processButton.click();
   await expect(audience.getByText("HTTP 429")).toBeVisible();
   await expect(
-    audience.getByText("조직의 AI 사용량 정책에 따라 새로운 AI 업무 요청을 처리할 수 없습니다")
+    audience.getByText("조직의 AI 사용량 정책에 따라 새로운 AI 서비스 요청을 처리할 수 없습니다")
   ).toBeVisible();
   expect(audienceRequestCount).toBe(2);
   expect(requestedFixtureIds).toHaveLength(2);
@@ -112,4 +117,12 @@ function collectConsoleErrors(page: Page, errors: string[]) {
     }
   });
   page.on("pageerror", (error) => errors.push(error.message));
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  const dimensions = await page.evaluate(() => ({
+    clientWidth: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth
+  }));
+  expect(dimensions.scrollWidth).toBeLessThanOrEqual(dimensions.clientWidth);
 }

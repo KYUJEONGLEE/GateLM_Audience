@@ -13,6 +13,8 @@ describe("audience service fixtures", () => {
 
     expect(AUDIENCE_SERVICES).toHaveLength(6);
     for (const service of AUDIENCE_SERVICES) {
+      expect(service.category.length).toBeGreaterThan(3);
+      expect(service.actionLabel.length).toBeGreaterThan(3);
       expect(service.fixtures).toHaveLength(10);
       for (const fixture of service.fixtures) {
         expect(fixture.id).toMatch(new RegExp(`^${service.id}-\\d{2}$`));
@@ -33,6 +35,24 @@ describe("audience service fixtures", () => {
     expect(workIds.size).toBe(60);
   });
 
+  it("keeps a three-to-three mix of business and everyday AI services", () => {
+    expect(AUDIENCE_SERVICES.map((service) => service.id)).toEqual([
+      "customer-reply",
+      "meeting-summary",
+      "email-translation",
+      "daily-fortune",
+      "recipe-recommender",
+      "smart-completion"
+    ]);
+
+    expect(AUDIENCE_SERVICES.slice(0, 3).every((service) =>
+      ["customer-reply", "meeting-summary", "email-translation"].includes(service.id)
+    )).toBe(true);
+    expect(AUDIENCE_SERVICES.slice(3).every((service) =>
+      ["daily-fortune", "recipe-recommender", "smart-completion"].includes(service.id)
+    )).toBe(true);
+  });
+
   it("keeps every translation request explicit about the source content", () => {
     const translation = AUDIENCE_SERVICES.find(
       (service) => service.id === "email-translation"
@@ -42,6 +62,29 @@ describe("audience service fixtures", () => {
       expect(fixture.requestText).toContain("번역할 원문:");
       expect(fixture.prompt).toContain("원문:");
       expect(fixture.prompt).toContain("영어");
+    }
+  });
+
+  it("keeps everyday service prompts bounded and specific", () => {
+    const fortune = AUDIENCE_SERVICES.find((service) => service.id === "daily-fortune")!;
+    const recipes = AUDIENCE_SERVICES.find(
+      (service) => service.id === "recipe-recommender"
+    )!;
+    const completions = AUDIENCE_SERVICES.find(
+      (service) => service.id === "smart-completion"
+    )!;
+
+    for (const fixture of fortune.fixtures) {
+      expect(fixture.prompt).toContain("재미로 보는");
+      expect(fixture.prompt).not.toMatch(/보장하세요|확정하세요/);
+    }
+    for (const fixture of recipes.fixtures) {
+      expect(fixture.prompt).toContain("조리");
+      expect(fixture.prompt).toContain("분");
+    }
+    for (const fixture of completions.fixtures) {
+      expect(fixture.requestText).toContain("시작 문장:");
+      expect(fixture.prompt).toContain("자동완성");
     }
   });
 

@@ -2,7 +2,7 @@
 
 ## GateLM setup
 
-1. Create one presentation company Project and one `사내 AI 업무 허브` Application.
+1. Create one presentation company Project and one `GateLM AI 서비스 허브` Application.
 2. Configure a deterministic Mock Provider so all 60 `[WORK_ID:...]` fixtures return their fixed provider responses. Do not generate responses in the Audience API.
 3. Issue a dedicated Project Gateway API Key. This Audience integration does not send an App Token.
 4. Publish the initial runtime config with application Rate Limit disabled and exact cache disabled.

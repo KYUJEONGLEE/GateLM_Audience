@@ -1,22 +1,22 @@
 "use client";
 
 import {
-  BadgeDollarSign,
   Ban,
+  ChefHat,
   Check,
   CheckCircle2,
   ChevronRight,
   CircleAlert,
-  FileText,
   Languages,
   ListChecks,
   LoaderCircle,
   LockKeyhole,
-  Megaphone,
   MessageSquareReply,
   RotateCcw,
   Send,
-  ShieldCheck
+  ShieldCheck,
+  Sparkles,
+  TextCursorInput
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -38,9 +38,9 @@ const ICONS = {
   "customer-reply": MessageSquareReply,
   "meeting-summary": ListChecks,
   "email-translation": Languages,
-  "report-editor": FileText,
-  "notice-writer": Megaphone,
-  "refund-guide": BadgeDollarSign
+  "daily-fortune": Sparkles,
+  "recipe-recommender": ChefHat,
+  "smart-completion": TextCursorInput
 } satisfies Record<ServiceId, typeof MessageSquareReply>;
 
 type ApiError = { code: string; message: string; source?: string };
@@ -146,7 +146,7 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
         setError(payload.error ?? { code: "request_failed", message: "요청을 처리하지 못했습니다." });
       }
     } catch {
-      setError({ code: "network_error", message: "업무 허브에 연결할 수 없습니다." });
+      setError({ code: "network_error", message: "AI 서비스 허브에 연결할 수 없습니다." });
     } finally {
       setSubmitting(false);
       void refreshSession();
@@ -166,7 +166,7 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
       <header className="audience-header">
         <div>
           <div className="product-mark"><ShieldCheck size={18} /> GateLM</div>
-          <h1>사내 AI 업무 허브</h1>
+          <h1>GateLM AI 서비스 허브</h1>
         </div>
         <div className="header-state">
           <StatusPill state={session.operationalState} />
@@ -177,21 +177,21 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
       <section className="audience-overview" aria-label="세션 현황">
         <div>
           <span className="eyebrow">참여 세션 {session.code}</span>
-          <h2>처리할 AI 업무를 선택하세요</h2>
-          <p>승인된 업무 양식만 안전하게 처리됩니다.</p>
+          <h2>사용할 AI 서비스를 선택하세요</h2>
+          <p>업무부터 일상까지, 준비된 요청을 바로 체험할 수 있습니다.</p>
         </div>
-        <div className="completion-counter" aria-label={`완료한 업무 ${completedCount}건`}>
-          <span>내 완료</span>
+        <div className="completion-counter" aria-label={`완료한 요청 ${completedCount}건`}>
+          <span>내 요청</span>
           <strong>{completedCount}</strong>
         </div>
       </section>
 
       <div className="audience-workbench">
-        <section className="service-selector" aria-label="AI 업무 서비스">
+        <section className="service-selector" aria-label="AI 서비스">
           <div className="service-selector-heading">
             <div>
               <span className="eyebrow">AI SERVICES</span>
-              <h2>업무 서비스</h2>
+              <h2>AI 서비스</h2>
             </div>
             <span>{AUDIENCE_SERVICES.length}개</span>
           </div>
@@ -218,7 +218,7 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
                 >
                   <span className="service-icon"><Icon aria-hidden="true" size={20} /></span>
                   <span className="service-copy">
-                    <small>{service.department}</small>
+                    <small>{service.category}</small>
                     <strong>{service.name}</strong>
                     <span>{service.summary}</span>
                   </span>
@@ -236,16 +236,16 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
         <section className="request-workspace" aria-live="polite">
           <div className="request-heading">
             <div>
-              <span className="request-stage">{result ? "다음 승인 요청" : "승인 요청"}</span>
+              <span className="request-stage">{result ? "다음 체험 요청" : "체험 요청"}</span>
               <span className="eyebrow" data-testid="request-fixture-label">
                 {selectedFixture.requestLabel}
               </span>
               <h2>{selected.name}</h2>
             </div>
-            <span className="approved-label"><Check size={14} /> 승인된 양식</span>
+            <span className="approved-label"><Check size={14} /> 준비된 예시</span>
           </div>
           <div className="request-fixture">
-            <span>요청 내용</span>
+            <span>서비스 입력</span>
             <p data-testid="request-fixture-text">{selectedFixture.requestText}</p>
           </div>
 
@@ -272,7 +272,7 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
                 )}
                 <p>
                   {result.status === 429
-                    ? "조직의 AI 사용량 정책에 따라 새로운 AI 업무 요청을 처리할 수 없습니다"
+                    ? "조직의 AI 사용량 정책에 따라 새로운 AI 서비스 요청을 처리할 수 없습니다"
                     : result.content}
                 </p>
               </div>
@@ -293,7 +293,7 @@ export function AudienceClient({ initialSession }: { initialSession: AudienceSes
             type="button"
           >
             {submitting ? <LoaderCircle className="spin" size={19} /> : <Send size={19} />}
-            {submitting ? "GateLM에서 처리 중" : "AI로 처리하기"}
+            {submitting ? "GateLM에서 처리 중" : selected.actionLabel}
           </button>
         </section>
       </div>

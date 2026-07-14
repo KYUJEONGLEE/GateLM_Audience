@@ -39,11 +39,11 @@ export async function POST(request: NextRequest) {
 
     const service = AUDIENCE_SERVICE_BY_ID.get(parsed.data.serviceId);
     if (!service) {
-      throw new HttpInputError(400, "service_not_allowed", "허용되지 않은 업무 서비스입니다.");
+      throw new HttpInputError(400, "service_not_allowed", "허용되지 않은 AI 서비스입니다.");
     }
     const fixture = getAudienceFixture(service, parsed.data.fixtureId);
     if (!fixture) {
-      throw new HttpInputError(400, "fixture_not_allowed", "허용되지 않은 업무 요청입니다.");
+      throw new HttpInputError(400, "fixture_not_allowed", "허용되지 않은 서비스 요청입니다.");
     }
 
     const store = getAudienceStore();
@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
       throw new HttpInputError(404, "session_not_found", "참여 세션을 찾을 수 없습니다.");
     }
     if (getOperationalState(session) === "CLOSED") {
-      throw new HttpInputError(423, "session_closed", "현재 AI 업무 요청이 닫혀 있습니다.");
+      throw new HttpInputError(423, "session_closed", "현재 AI 서비스 요청이 닫혀 있습니다.");
     }
 
     const publicLimit = await store.consumeFixedWindow(

@@ -35,11 +35,11 @@ The request body is text-only, non-streaming, and uses `gate_lm.cache.mode=bypas
 | 고객 문의 답변 | `customer-reply` |
 | 회의록 요약 | `meeting-summary` |
 | 이메일 번역 | `email-translation` |
-| 보고서 정리 | `report-editor` |
-| 공지사항 작성 | `notice-writer` |
-| 환불 안내 | `refund-guide` |
+| 오늘의 운세 | `daily-fortune` |
+| 냉장고 레시피 | `recipe-recommender` |
+| 스마트 자동완성 | `smart-completion` |
 
-The 60 stable work fixtures use unique `[WORK_ID:...]` markers. In fixture mode their deterministic responses come from the local development adapter. In real mode the configured Provider must resolve those work IDs; the Audience API never substitutes or fabricates a successful Gateway response.
+The catalog intentionally mixes three business AI services and three everyday AI services. The 60 stable fixtures use unique `[WORK_ID:...]` markers. In fixture mode their deterministic responses come from the local development adapter. In real mode the configured Provider must resolve those work IDs; the Audience API never substitutes or fabricates a successful Gateway response.
 
 ## Result and counter semantics
 

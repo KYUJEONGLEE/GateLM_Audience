@@ -1,6 +1,6 @@
 # GateLM Audience
 
-GateLM Audience is an independent, presentation-only internal AI work hub. It demonstrates the same permitted business request receiving a real GateLM Gateway `HTTP 200` response before a Rate Limit policy causes a real Gateway `HTTP 429` response.
+GateLM Audience is an independent, presentation-only AI service hub. Its catalog mixes three business services with three everyday services and demonstrates their real GateLM Gateway `HTTP 200` responses becoming real Gateway `HTTP 429` responses after a Rate Limit policy is applied.
 
 This repository is intentionally isolated from `LLMOps-Gateway`. Do not copy source files from that repository or merge this project into it.
 
@@ -9,7 +9,7 @@ This repository is intentionally isolated from `LLMOps-Gateway`. Do not copy sou
 - Next.js App Router and TypeScript serve both audience and presenter experiences.
 - Browsers call only same-origin Audience API routes.
 - Server-only adapters call GateLM Gateway and Control Plane.
-- Each service has ten detailed, allowlisted work fixtures. Card selection and completed requests rotate fixtures without accepting free-form prompt input.
+- Each service has ten detailed, allowlisted fixtures. Card selection and completed requests rotate fixtures without accepting free-form prompt input.
 - Redis stores session state, idempotency claims, request outcomes, public endpoint limits, and atomic statistics across instances.
 - Fixture mode uses deterministic local responses and is visibly labelled `DEV FIXTURE MODE`.
 

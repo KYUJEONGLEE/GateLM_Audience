@@ -2,9 +2,9 @@ export const SERVICE_IDS = [
   "customer-reply",
   "meeting-summary",
   "email-translation",
-  "report-editor",
-  "notice-writer",
-  "refund-guide"
+  "daily-fortune",
+  "recipe-recommender",
+  "smart-completion"
 ] as const;
 
 export type ServiceId = (typeof SERVICE_IDS)[number];
