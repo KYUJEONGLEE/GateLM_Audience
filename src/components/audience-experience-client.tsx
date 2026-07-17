@@ -1,7 +1,9 @@
-﻿"use client";
+"use client";
 
 import {
+  CalendarDays,
   Check,
+  ChartLine,
   CircleAlert,
   Copy,
   DatabaseZap,
@@ -12,7 +14,14 @@ import {
   ShieldCheck,
   Sparkles
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState
+} from "react";
 
 import {
   AUDIENCE_EXPERIENCES,
@@ -29,6 +38,7 @@ const DEFAULT_EXPERIENCE = AUDIENCE_EXPERIENCES[0]!;
 type ApiError = { code: string; message: string; source?: string };
 type ChatTurn = {
   id: string;
+  experienceId: AudienceExperience["id"];
   prompt: string;
   status: "pending" | "complete" | "error";
   result?: AudienceRequestResult;
@@ -40,13 +50,49 @@ type TraceDetail = {
   tone: "default" | "success" | "danger" | "warning";
 };
 
+type ScheduleStatus = "completed" | "in-progress" | "planned";
+type ScheduleStatusMap = Record<string, ScheduleStatus>;
+
+const PROJECT_SCHEDULE_ITEMS = [
+  { id: "content", day: 21, dateLabel: "7월 21일", shortLabel: "자료", title: "콘텐츠 자료 취합" },
+  { id: "design", day: 22, dateLabel: "7월 22일", shortLabel: "디자인", title: "디자인 시안 제작" },
+  { id: "data", day: 24, dateLabel: "7월 24일", shortLabel: "데이터", title: "데이터 정합성 검수" },
+  { id: "guide", day: 27, dateLabel: "7월 27일", shortLabel: "가이드", title: "운영 가이드 작성" },
+  { id: "training", day: 29, dateLabel: "7월 29일", shortLabel: "교육", title: "담당자 교육 준비" }
+] as const;
+
+const PROJECT_STATUS_OPTIONS: readonly {
+  label: string;
+  value: ScheduleStatus;
+}[] = [
+  { label: "완료", value: "completed" },
+  { label: "진행 중", value: "in-progress" },
+  { label: "예정", value: "planned" }
+];
+
+const INITIAL_SCHEDULE_STATUSES: ScheduleStatusMap = {
+  content: "completed",
+  design: "in-progress",
+  data: "planned",
+  guide: "in-progress",
+  training: "completed"
+};
+
 export function AudienceExperienceClient({
   initialSession
 }: {
   initialSession: AudienceSessionView;
 }) {
   const [session, setSession] = useState(initialSession);
-  const [draft, setDraft] = useState("");
+  const [activeExperienceId, setActiveExperienceId] = useState(
+    DEFAULT_EXPERIENCE.id
+  );
+  const [chatDraft, setChatDraft] = useState("");
+  const [chartInitialValues, setChartInitialValues] = useState<number[]>(
+    () => [...CHART_INITIAL_VALUES]
+  );
+  const [scheduleStatuses, setScheduleStatuses] =
+    useState<ScheduleStatusMap>(() => ({ ...INITIAL_SCHEDULE_STATUSES }));
   const [clientReady, setClientReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -54,12 +100,27 @@ export function AudienceExperienceClient({
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
+  const activeExperience =
+    AUDIENCE_EXPERIENCES.find(
+      (experience) => experience.id === activeExperienceId
+    ) ?? DEFAULT_EXPERIENCE;
+  const activeTurns = turns.filter(
+    (turn) => turn.experienceId === activeExperience.id
+  );
+  const latestActiveTurn = activeTurns.at(-1);
+  const activeTurnCount = activeTurns.length;
+  const latestActiveTurnStatus = latestActiveTurn?.status;
+  const isChatExperience = activeExperience.id === "customer-reply";
+
   const refreshSession = useCallback(async () => {
     try {
-      const response = await fetch(`/api/audience/sessions/${initialSession.code}`, {
-        cache: "no-store"
-      });
-      const payload = (await response.json()) as { session?: AudienceSessionView };
+      const response = await fetch(
+        "/api/audience/sessions/" + initialSession.code,
+        { cache: "no-store" }
+      );
+      const payload = (await response.json()) as {
+        session?: AudienceSessionView;
+      };
       if (response.ok && payload.session) {
         setSession(payload.session);
         setClientReady(true);
@@ -79,34 +140,57 @@ export function AudienceExperienceClient({
   }, [refreshSession]);
 
   useEffect(() => {
-    if (turns.length === 0) return;
-    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!isChatExperience || activeTurnCount === 0) return;
+    const reducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
     transcriptEndRef.current?.scrollIntoView({
       behavior: reducedMotion ? "auto" : "smooth",
       block: "end"
     });
-  }, [turns]);
+  }, [
+    activeExperienceId,
+    activeTurnCount,
+    isChatExperience,
+    latestActiveTurnStatus
+  ]);
 
   const isClosed = session.operationalState === "CLOSED";
-  const canSubmit =
-    clientReady && !submitting && !isClosed && draft.trim().length >= 2;
+  const requestAvailable = clientReady && !submitting && !isClosed;
+  const canSubmitChat =
+    requestAvailable && chatDraft.trim().length >= 2;
 
   async function submitRequest(
-    promptValue = draft,
-    experience: AudienceExperience = DEFAULT_EXPERIENCE
+    promptValue: string,
+    experience: AudienceExperience
   ) {
     const prompt = promptValue.trim();
-    if (submitting || !clientReady || isClosed || prompt.length < 2) return;
+    if (
+      submitting ||
+      !clientReady ||
+      isClosed ||
+      prompt.length < 2 ||
+      prompt.length > 300
+    ) {
+      return;
+    }
 
     const turnId = crypto.randomUUID();
     setSubmitting(true);
     setCopiedTurnId(null);
-    setDraft("");
+    if (experience.id === "customer-reply") {
+      setChatDraft("");
+      if (textareaRef.current) textareaRef.current.style.height = "auto";
+    }
     setTurns((current) => [
       ...current,
-      { id: turnId, prompt, status: "pending" }
+      {
+        id: turnId,
+        experienceId: experience.id,
+        prompt,
+        status: "pending"
+      }
     ]);
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
 
     try {
       const response = await fetch("/api/audience/requests", {
@@ -162,11 +246,13 @@ export function AudienceExperienceClient({
     } finally {
       setSubmitting(false);
       void refreshSession();
-      window.requestAnimationFrame(() => {
-        if (window.matchMedia("(pointer: fine)").matches) {
-          textareaRef.current?.focus();
-        }
-      });
+      if (experience.id === "customer-reply") {
+        window.requestAnimationFrame(() => {
+          if (window.matchMedia("(pointer: fine)").matches) {
+            textareaRef.current?.focus();
+          }
+        });
+      }
     }
   }
 
@@ -182,6 +268,74 @@ export function AudienceExperienceClient({
     }
   }
 
+  function selectExperience(experienceId: AudienceExperience["id"]) {
+    if (experienceId === "meeting-summary") {
+      setChartInitialValues(createRandomChartValues());
+    }
+    setActiveExperienceId(experienceId);
+    setCopiedTurnId(null);
+  }
+
+  function handleTabKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number
+  ) {
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIndex = (currentIndex + 1) % AUDIENCE_EXPERIENCES.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIndex =
+        (currentIndex - 1 + AUDIENCE_EXPERIENCES.length) %
+        AUDIENCE_EXPERIENCES.length;
+    } else if (event.key === "Home") {
+      nextIndex = 0;
+    } else if (event.key === "End") {
+      nextIndex = AUDIENCE_EXPERIENCES.length - 1;
+    }
+    if (nextIndex === null) return;
+
+    event.preventDefault();
+    const nextExperience = AUDIENCE_EXPERIENCES[nextIndex]!;
+    selectExperience(nextExperience.id);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById("audience-tab-" + nextExperience.id)
+        ?.focus();
+    });
+  }
+
+  const toolResult = (
+    <ToolResult
+      copied={copiedTurnId === latestActiveTurn?.id}
+      onCopy={() => {
+        if (latestActiveTurn?.result?.content) {
+          void copyAnswer(
+            latestActiveTurn.id,
+            latestActiveTurn.result.content
+          );
+        }
+      }}
+      title={
+        activeExperience.id === "meeting-summary"
+          ? "분석 결과"
+          : activeExperience.id === "email-translation"
+            ? "고객사 공유 문안"
+            : "처리 결과"
+      }
+      emptyLabel={
+        activeExperience.id === "email-translation"
+          ? "일정 상태를 선택하고 AI 버튼을 눌러 주세요."
+          : undefined
+      }
+      pendingLabel={
+        activeExperience.id === "email-translation"
+          ? "일정 안내를 작성하고 있습니다"
+          : undefined
+      }
+      turn={latestActiveTurn}
+    />
+  );
+
   return (
     <main className="audience-chat-shell">
       <header className="audience-chat-header">
@@ -194,144 +348,801 @@ export function AudienceExperienceClient({
             <p>AI 요청이 대시보드에 집계됩니다</p>
           </div>
         </div>
+        <nav aria-label="AI 서비스" className="audience-service-tabs">
+          <div className="audience-service-tabs-inner" role="tablist">
+            {AUDIENCE_EXPERIENCES.map((experience, index) => {
+              const selected = experience.id === activeExperience.id;
+              return (
+                <button
+                  aria-controls={"audience-panel-" + experience.id}
+                  aria-selected={selected}
+                  className="audience-service-tab"
+                  data-active={selected}
+                  id={"audience-tab-" + experience.id}
+                  key={experience.id}
+                  onClick={() => selectExperience(experience.id)}
+                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  role="tab"
+                  tabIndex={selected ? 0 : -1}
+                  type="button"
+                >
+                  <ExperienceIcon
+                    experienceId={experience.id}
+                    size={16}
+                  />
+                  <span>{experience.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
       </header>
 
       <section
-        aria-label="GateLM 대화"
-        aria-live="polite"
-        className="audience-chat-transcript"
+        aria-labelledby={"audience-tab-" + activeExperience.id}
+        className={
+          isChatExperience
+            ? "audience-chat-transcript"
+            : "audience-tool-page"
+        }
+        id={"audience-panel-" + activeExperience.id}
+        role="tabpanel"
       >
-        {turns.length === 0 ? (
-          <div className="audience-chat-empty">
-            <span aria-hidden="true" className="audience-chat-empty-icon">
-              <MessageSquareText size={28} />
-            </span>
-            <h2>무엇을 도와드릴까요?</h2>
-            <p>궁금한 내용을 자유롭게 입력해 주세요.</p>
-          </div>
-        ) : (
-          <div className="audience-chat-turns">
-            {turns.map((turn) => (
-              <article className="audience-chat-turn" key={turn.id}>
-                <div className="audience-chat-user-row">
-                  <p className="audience-chat-user-bubble">{turn.prompt}</p>
-                </div>
+        {isChatExperience ? (
+          <>
+            {activeTurns.length === 0 ? (
+              <div className="audience-chat-empty">
+                <span
+                  aria-hidden="true"
+                  className="audience-chat-empty-icon"
+                >
+                  <ExperienceIcon
+                    experienceId={activeExperience.id}
+                    size={28}
+                  />
+                </span>
+                <h2>무엇을 도와드릴까요?</h2>
+                <p>질문을 자유롭게 입력해 주세요.</p>
+              </div>
+            ) : (
+              <div className="audience-chat-turns">
+                {activeTurns.map((turn) => (
+                  <article className="audience-chat-turn" key={turn.id}>
+                    <div className="audience-chat-user-row">
+                      <p className="audience-chat-user-bubble">
+                        {turn.prompt}
+                      </p>
+                    </div>
 
-                <div className="audience-chat-assistant-row">
-                  <span aria-hidden="true" className="audience-chat-avatar">
-                    <MessageSquareText size={18} />
-                  </span>
-                  <div className="audience-chat-assistant-body">
-                    <strong className="audience-chat-assistant-name">GateLM</strong>
-                    {turn.status === "pending" ? (
-                      <div
-                        aria-label="GateLM이 답변을 생성하고 있습니다"
-                        className="audience-chat-typing"
-                        role="status"
+                    <div className="audience-chat-assistant-row">
+                      <span
+                        aria-hidden="true"
+                        className="audience-chat-avatar"
                       >
-                        <span />
-                        <span />
-                        <span />
+                        <MessageSquareText size={18} />
+                      </span>
+                      <div className="audience-chat-assistant-body">
+                        <strong className="audience-chat-assistant-name">
+                          GateLM
+                        </strong>
+                        {turn.status === "pending" ? (
+                          <TypingIndicator />
+                        ) : turn.result ? (
+                          <AssistantResponse
+                            copied={copiedTurnId === turn.id}
+                            disabled={submitting || isClosed}
+                            onCopy={() =>
+                              void copyAnswer(
+                                turn.id,
+                                turn.result?.content ?? ""
+                              )
+                            }
+                            onRepeat={() =>
+                              void submitRequest(
+                                turn.prompt,
+                                activeExperience
+                              )
+                            }
+                            result={turn.result}
+                          />
+                        ) : (
+                          <RequestError error={turn.error} />
+                        )}
                       </div>
-                    ) : turn.result ? (
-                      <AssistantResponse
-                        copied={copiedTurnId === turn.id}
-                        disabled={submitting || isClosed}
-                        onCopy={() =>
-                          void copyAnswer(turn.id, turn.result?.content ?? "")
-                        }
-                        onRepeat={() => void submitRequest(turn.prompt)}
-                        result={turn.result}
-                      />
-                    ) : (
-                      <div className="audience-chat-error-message">
-                        <p>{turn.error?.message ?? "요청을 처리하지 못했습니다."}</p>
-                        <span>
-                          <CircleAlert size={14} /> GateLM 요청 오류
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+            <div ref={transcriptEndRef} />
+          </>
+        ) : activeExperience.id === "meeting-summary" ? (
+          <>
+            <InteractiveChart
+              disabled={!requestAvailable}
+              initialValues={chartInitialValues}
+              isClosed={isClosed}
+              onAnalyze={(values) =>
+                void submitRequest(
+                  buildChartAnalysisPrompt(values),
+                  activeExperience
+                )
+              }
+              submitting={submitting}
+            />
+            {toolResult}
+          </>
+        ) : (
+          <>
+            <ProjectSchedule
+              disabled={!requestAvailable}
+              isClosed={isClosed}
+              onGenerate={() =>
+                void submitRequest(
+                  buildClientSchedulePrompt(scheduleStatuses),
+                  activeExperience
+                )
+              }
+              onStatusChange={(itemId, status) =>
+                setScheduleStatuses((current) => ({
+                  ...current,
+                  [itemId]: status
+                }))
+              }
+              statuses={scheduleStatuses}
+              submitting={submitting}
+            />
+
+            {toolResult}
+          </>
         )}
-        <div ref={transcriptEndRef} />
       </section>
 
-      <div className="audience-chat-composer-dock">
-        <form
-          className="audience-chat-composer"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (canSubmit) void submitRequest();
-          }}
-        >
-          {isClosed && (
-            <p className="audience-chat-composer-status">
-              <ShieldCheck size={14} /> 현재 요청을 보낼 수 없습니다.
-            </p>
-          )}
-          <div className="audience-chat-composer-box">
-            <label className="visually-hidden-input" htmlFor="audience-message">
-              메시지
-            </label>
-            <textarea
-              aria-describedby="audience-chat-help"
-              disabled={isClosed}
-              id="audience-message"
-              maxLength={300}
-              onChange={(event) => {
-                setDraft(event.target.value);
-                resizeComposer(event.target);
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key !== "Enter" ||
-                  event.shiftKey ||
-                  event.nativeEvent.isComposing
-                ) {
-                  return;
-                }
-                event.preventDefault();
-                if (canSubmit) void submitRequest();
-              }}
-              placeholder={
-                isClosed
-                  ? "현재 요청을 보낼 수 없습니다"
-                  : clientReady
-                    ? DEFAULT_EXPERIENCE.placeholder
-                    : "연결하고 있습니다..."
+      {isChatExperience && (
+        <div className="audience-chat-composer-dock">
+          <form
+            className="audience-chat-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (canSubmitChat) {
+                void submitRequest(chatDraft, activeExperience);
               }
-              ref={textareaRef}
-              rows={1}
-              value={draft}
-            />
-            {draft.length >= 240 && (
-              <span className="audience-chat-character-count">
-                {draft.length} / 300
-              </span>
-            )}
-            <button
-              aria-label="요청 보내기"
-              className="audience-chat-send"
-              disabled={!canSubmit}
-              type="submit"
-            >
-              {submitting ? (
-                <LoaderCircle className="audience-chat-spinner" size={20} />
-              ) : (
-                <Send size={20} />
+            }}
+          >
+            {isClosed && <ClosedStatus />}
+            <div className="audience-chat-composer-box">
+              <label
+                className="visually-hidden-input"
+                htmlFor="audience-message"
+              >
+                메시지
+              </label>
+              <textarea
+                aria-describedby="audience-chat-help"
+                disabled={isClosed}
+                id="audience-message"
+                maxLength={300}
+                onChange={(event) => {
+                  setChatDraft(event.target.value);
+                  resizeComposer(event.target);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Enter" ||
+                    event.shiftKey ||
+                    event.nativeEvent.isComposing
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  if (canSubmitChat) {
+                    void submitRequest(
+                      chatDraft,
+                      activeExperience
+                    );
+                  }
+                }}
+                placeholder={
+                  isClosed
+                    ? "현재 요청을 보낼 수 없습니다"
+                    : clientReady
+                      ? activeExperience.placeholder
+                      : "연결하고 있습니다..."
+                }
+                ref={textareaRef}
+                rows={1}
+                value={chatDraft}
+              />
+              {chatDraft.length >= 240 && (
+                <span className="audience-chat-character-count">
+                  {chatDraft.length} / 300
+                </span>
               )}
-            </button>
-          </div>
-          <p className="audience-chat-help" id="audience-chat-help">
-            Enter로 전송 · Shift+Enter로 줄바꿈 · 실제 개인정보는 입력하지 마세요.
-          </p>
-        </form>
-      </div>
+              <button
+                aria-label="요청 보내기"
+                className="audience-chat-send"
+                disabled={!canSubmitChat}
+                type="submit"
+              >
+                {submitting ? (
+                  <LoaderCircle
+                    className="audience-chat-spinner"
+                    size={20}
+                  />
+                ) : (
+                  <Send size={20} />
+                )}
+              </button>
+            </div>
+            <p className="audience-chat-help" id="audience-chat-help">
+              Enter로 전송 · Shift+Enter로 줄바꿈 · 실제 개인정보는
+              입력하지 마세요.
+            </p>
+          </form>
+        </div>
+      )}
     </main>
+  );
+}
+
+function ExperienceIcon({
+  experienceId,
+  size
+}: {
+  experienceId: AudienceExperience["id"];
+  size: number;
+}) {
+  if (experienceId === "meeting-summary") {
+    return <ChartLine aria-hidden="true" size={size} />;
+  }
+  if (experienceId === "email-translation") {
+    return <CalendarDays aria-hidden="true" size={size} />;
+  }
+  return <MessageSquareText aria-hidden="true" size={size} />;
+}
+
+function ProjectSchedule({
+  disabled,
+  isClosed,
+  onGenerate,
+  onStatusChange,
+  statuses,
+  submitting
+}: {
+  disabled: boolean;
+  isClosed: boolean;
+  onGenerate: () => void;
+  onStatusChange: (itemId: string, status: ScheduleStatus) => void;
+  statuses: ScheduleStatusMap;
+  submitting: boolean;
+}) {
+  const completedCount = PROJECT_SCHEDULE_ITEMS.filter(
+    (item) => statuses[item.id] === "completed"
+  ).length;
+  const calendarCells = Array.from({ length: 35 }, (_, index) => {
+    const day = index - 2;
+    return day >= 1 && day <= 31 ? day : null;
+  });
+
+  return (
+    <div className="audience-schedule-workspace">
+      <header className="audience-schedule-heading">
+        <div>
+          <span aria-hidden="true" className="audience-schedule-heading-icon">
+            <CalendarDays size={21} />
+          </span>
+          <h2>프로젝트 업무 현황</h2>
+        </div>
+        <span className="audience-schedule-progress">
+          {completedCount}/{PROJECT_SCHEDULE_ITEMS.length} 완료
+        </span>
+      </header>
+
+      <section
+        aria-label="2026년 7월 프로젝트 캘린더"
+        className="audience-calendar"
+      >
+        <div className="audience-calendar-month">
+          <strong>2026년 7월</strong>
+        </div>
+        <div aria-hidden="true" className="audience-calendar-weekdays">
+          {["일", "월", "화", "수", "목", "금", "토"].map((weekday) => (
+            <span key={weekday}>{weekday}</span>
+          ))}
+        </div>
+        <div className="audience-calendar-grid">
+          {calendarCells.map((day, index) => {
+            const scheduleItem = PROJECT_SCHEDULE_ITEMS.find(
+              (item) => item.day === day
+            );
+            const status = scheduleItem
+              ? statuses[scheduleItem.id]
+              : undefined;
+
+            return (
+              <div
+                aria-label={
+                  scheduleItem
+                    ? scheduleItem.dateLabel + " " + scheduleItem.title
+                    : day
+                      ? "7월 " + day + "일"
+                      : undefined
+                }
+                className="audience-calendar-day"
+                data-has-event={Boolean(scheduleItem)}
+                data-status={status}
+                key={"calendar-" + index}
+              >
+                {day && <span className="audience-calendar-day-number">{day}</span>}
+                {scheduleItem && (
+                  <span className="audience-calendar-event">
+                    {scheduleItem.shortLabel}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="audience-schedule-statuses">
+        <div className="audience-schedule-section-heading">
+          <h3>업무별 진행 상황</h3>
+        </div>
+        <div className="audience-schedule-list">
+          {PROJECT_SCHEDULE_ITEMS.map((item) => (
+            <article className="audience-schedule-item" key={item.id}>
+              <div className="audience-schedule-item-copy">
+                <time dateTime={"2026-07-" + String(item.day).padStart(2, "0")}>
+                  {item.dateLabel}
+                </time>
+                <strong>{item.title}</strong>
+              </div>
+              <div
+                aria-label={item.title + " 진행 상태"}
+                className="audience-schedule-status-control"
+                role="group"
+              >
+                {PROJECT_STATUS_OPTIONS.map((option) => {
+                  const selected = statuses[item.id] === option.value;
+                  return (
+                    <button
+                      aria-pressed={selected}
+                      data-active={selected}
+                      data-status={option.value}
+                      disabled={isClosed || submitting}
+                      key={option.value}
+                      onClick={() => onStatusChange(item.id, option.value)}
+                      type="button"
+                    >
+                      <span aria-hidden="true" />
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {isClosed && <ClosedStatus />}
+      <button
+        className="audience-schedule-generate"
+        disabled={disabled}
+        onClick={onGenerate}
+        type="button"
+      >
+        {submitting ? (
+          <LoaderCircle className="audience-chat-spinner" size={18} />
+        ) : (
+          <Sparkles size={18} />
+        )}
+        AI로 일정 안내 작성하기
+      </button>
+    </div>
+  );
+}
+
+const CHART_INITIAL_VALUES = [50, 50, 50, 50, 50, 50];
+const CHART_MONTH_LABELS = ["1월", "2월", "3월", "4월", "5월", "6월"];
+const CHART_WIDTH = 620;
+
+function createRandomChartValues() {
+  return Array.from(
+    { length: CHART_MONTH_LABELS.length },
+    () => 20 + Math.floor(Math.random() * 13) * 5
+  );
+}
+const CHART_HEIGHT = 410;
+const CHART_LEFT = 52;
+const CHART_RIGHT = 22;
+const CHART_TOP = 48;
+const CHART_BOTTOM = 58;
+const CHART_GRID_VALUES = [100, 75, 50, 25, 0];
+
+function InteractiveChart({
+  disabled,
+  initialValues,
+  isClosed,
+  onAnalyze,
+  submitting
+}: {
+  disabled: boolean;
+  initialValues: number[];
+  isClosed: boolean;
+  onAnalyze: (values: number[]) => void;
+  submitting: boolean;
+}) {
+  const [values, setValues] = useState<number[]>(() => [
+    ...initialValues
+  ]);
+  const [draggingIndex, setDraggingIndex] = useState<number | null>(
+    null
+  );
+  const chartRef = useRef<SVGSVGElement>(null);
+  const plotWidth = CHART_WIDTH - CHART_LEFT - CHART_RIGHT;
+  const plotHeight = CHART_HEIGHT - CHART_TOP - CHART_BOTTOM;
+  const minimum = Math.min(...values);
+  const maximum = Math.max(...values);
+  const average = Math.round(
+    values.reduce((total, value) => total + value, 0) /
+      values.length
+  );
+
+  function pointX(index: number) {
+    return CHART_LEFT + (plotWidth * index) / (values.length - 1);
+  }
+
+  function pointY(value: number) {
+    return CHART_TOP + ((100 - value) / 100) * plotHeight;
+  }
+
+  function setPointValue(index: number, nextValue: number) {
+    const clamped = Math.max(0, Math.min(100, Math.round(nextValue)));
+    setValues((current) =>
+      current.map((value, currentIndex) =>
+        currentIndex === index ? clamped : value
+      )
+    );
+  }
+
+  function updatePointFromPointer(
+    index: number,
+    event: ReactPointerEvent<SVGGElement>
+  ) {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const bounds = chart.getBoundingClientRect();
+    const svgY =
+      ((event.clientY - bounds.top) / bounds.height) * CHART_HEIGHT;
+    const value =
+      100 - ((svgY - CHART_TOP) / plotHeight) * 100;
+    setPointValue(index, value);
+  }
+
+  function handlePointKeyDown(
+    event: KeyboardEvent<SVGGElement>,
+    index: number
+  ) {
+    if (event.key === "ArrowUp" || event.key === "ArrowRight") {
+      event.preventDefault();
+      setPointValue(index, values[index]! + 5);
+    } else if (
+      event.key === "ArrowDown" ||
+      event.key === "ArrowLeft"
+    ) {
+      event.preventDefault();
+      setPointValue(index, values[index]! - 5);
+    } else if (event.key === "Home") {
+      event.preventDefault();
+      setPointValue(index, 100);
+    } else if (event.key === "End") {
+      event.preventDefault();
+      setPointValue(index, 0);
+    }
+  }
+
+  const linePoints = values
+    .map((value, index) => pointX(index) + "," + pointY(value))
+    .join(" ");
+
+  return (
+    <div className="audience-chart-workspace">
+      <header className="audience-chart-heading">
+        <div>
+
+          <h2>신규 고객 유입 분석</h2>
+          <p>1월부터 6월까지 월별 고객 수를 조정해 보세요.</p>
+        </div>
+        <button
+          className="audience-chart-reset"
+          disabled={submitting}
+          onClick={() => setValues(createRandomChartValues())}
+          type="button"
+        >
+          <RefreshCw size={14} /> 새 데이터
+        </button>
+      </header>
+
+      <div className="audience-chart-stage">
+        <svg
+          aria-label="값을 조절할 수 있는 최근 6개월 신규 고객 유입 그래프"
+          className="audience-chart-svg"
+          ref={chartRef}
+          role="group"
+          viewBox={
+            "0 0 " + CHART_WIDTH + " " + CHART_HEIGHT
+          }
+        >
+          <text
+            className="audience-chart-axis-title"
+            x={CHART_LEFT}
+            y={27}
+          >
+            신규 고객 수(명)
+          </text>
+
+          {CHART_GRID_VALUES.map((gridValue) => {
+            const y = pointY(gridValue);
+            return (
+              <g key={gridValue}>
+                <line
+                  className="audience-chart-grid-line"
+                  x1={CHART_LEFT}
+                  x2={CHART_WIDTH - CHART_RIGHT}
+                  y1={y}
+                  y2={y}
+                />
+                <text
+                  className="audience-chart-axis-label"
+                  textAnchor="end"
+                  x={CHART_LEFT - 12}
+                  y={y + 4}
+                >
+                  {gridValue}
+                </text>
+              </g>
+            );
+          })}
+
+          {values.map((_, index) => {
+            const x = pointX(index);
+            return (
+              <line
+                className="audience-chart-column-line"
+                key={"column-" + index}
+                x1={x}
+                x2={x}
+                y1={CHART_TOP}
+                y2={CHART_HEIGHT - CHART_BOTTOM}
+              />
+            );
+          })}
+
+          <polyline
+            className="audience-chart-line"
+            points={linePoints}
+          />
+
+          {values.map((value, index) => {
+            const x = pointX(index);
+            const y = pointY(value);
+            return (
+              <g
+                aria-label={
+                  CHART_MONTH_LABELS[index] +
+                  " 신규 고객 " +
+                  value +
+                  "명"
+                }
+                aria-valuemax={100}
+                aria-valuemin={0}
+                aria-valuenow={value}
+                className="audience-chart-point"
+                key={"point-" + index}
+                onKeyDown={(event) =>
+                  handlePointKeyDown(event, index)
+                }
+                onPointerCancel={() => setDraggingIndex(null)}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  event.currentTarget.setPointerCapture(
+                    event.pointerId
+                  );
+                  setDraggingIndex(index);
+                  updatePointFromPointer(index, event);
+                }}
+                onPointerMove={(event) => {
+                  if (draggingIndex === index) {
+                    updatePointFromPointer(index, event);
+                  }
+                }}
+                onPointerUp={(event) => {
+                  if (
+                    event.currentTarget.hasPointerCapture(
+                      event.pointerId
+                    )
+                  ) {
+                    event.currentTarget.releasePointerCapture(
+                      event.pointerId
+                    );
+                  }
+                  setDraggingIndex(null);
+                }}
+                role="slider"
+                tabIndex={0}
+                transform={"translate(" + x + " " + y + ")"}
+              >
+                <circle
+                  className="audience-chart-point-hit"
+                  r={27}
+                />
+                <circle
+                  className="audience-chart-point-halo"
+                  r={16}
+                />
+                <circle
+                  className="audience-chart-point-core"
+                  r={8}
+                />
+                <text
+                  className="audience-chart-value"
+                  textAnchor="middle"
+                  x={0}
+                  y={-25}
+                >
+                  {value}
+                </text>
+              </g>
+            );
+          })}
+
+          {values.map((_, index) => (
+            <text
+              className="audience-chart-x-label"
+              key={"label-" + index}
+              textAnchor="middle"
+              x={pointX(index)}
+              y={CHART_HEIGHT - 20}
+            >
+              {CHART_MONTH_LABELS[index]}
+            </text>
+          ))}
+        </svg>
+      </div>
+
+      <div
+        aria-label="현재 차트 요약"
+        className="audience-chart-stats"
+      >
+        <span>
+          최저 <strong>{minimum}명</strong>
+        </span>
+        <span>
+          평균 <strong>{average}명</strong>
+        </span>
+        <span>
+          최고 <strong>{maximum}명</strong>
+        </span>
+      </div>
+
+      {isClosed && <ClosedStatus />}
+      <button
+        className="audience-chart-analyze"
+        disabled={disabled}
+        onClick={() => onAnalyze([...values])}
+        type="button"
+      >
+        {submitting ? (
+          <LoaderCircle
+            className="audience-chat-spinner"
+            size={18}
+          />
+        ) : (
+          <Sparkles size={18} />
+        )}
+        AI로 유입 추세 분석하기
+      </button>
+    </div>
+  );
+}
+function ToolResult({
+  copied,
+  emptyLabel = "실행하면 결과가 여기에 표시됩니다.",
+  onCopy,
+  pendingLabel = "분석하고 있습니다",
+  title,
+  turn
+}: {
+  copied: boolean;
+  emptyLabel?: string;
+  onCopy: () => void;
+  pendingLabel?: string;
+  title: string;
+  turn?: ChatTurn;
+}) {
+  return (
+    <section aria-live="polite" className="audience-tool-result">
+      <div className="audience-tool-result-heading">
+        <h3>{title}</h3>
+      </div>
+
+      {!turn ? (
+        <div className="audience-tool-result-empty">
+          <span aria-hidden="true">
+            <Sparkles size={19} />
+          </span>
+          <p>{emptyLabel}</p>
+        </div>
+      ) : turn.status === "pending" ? (
+        <div
+          aria-label="AI가 요청을 분석하고 있습니다"
+          className="audience-tool-result-pending"
+          role="status"
+        >
+          <LoaderCircle className="audience-chat-spinner" size={22} />
+          <strong>{pendingLabel}</strong>
+        </div>
+      ) : turn.result ? (
+        <div
+          className="audience-tool-result-body"
+          data-outcome={turn.result.outcome}
+        >
+          <p className="audience-tool-result-content">
+            {turn.result.content ?? "요청을 완료하지 못했습니다."}
+          </p>
+          {turn.result.content && (
+            <div className="audience-tool-result-actions">
+              <button
+                aria-label="AI 응답 복사"
+                className="audience-tool-copy"
+                onClick={onCopy}
+                type="button"
+              >
+                {copied ? <Check size={15} /> : <Copy size={15} />}
+                {copied ? "복사됨" : "복사"}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <RequestError error={turn.error} />
+      )}
+    </section>
+  );
+}
+
+function TypingIndicator() {
+  return (
+    <div
+      aria-label="GateLM이 답변을 생성하고 있습니다"
+      className="audience-chat-typing"
+      role="status"
+    >
+      <span />
+      <span />
+      <span />
+    </div>
+  );
+}
+
+function RequestError({ error }: { error?: ApiError }) {
+  return (
+    <div className="audience-chat-error-message">
+      <p>{error?.message ?? "요청을 처리하지 못했습니다."}</p>
+      <span>
+        <CircleAlert size={14} /> GateLM 요청 오류
+      </span>
+    </div>
+  );
+}
+
+function ClosedStatus() {
+  return (
+    <p className="audience-chat-composer-status">
+      <ShieldCheck size={14} /> 현재 요청을 보낼 수 없습니다.
+    </p>
   );
 }
 
@@ -366,13 +1177,17 @@ function AssistantResponse({
           {copied ? <Check size={15} /> : <Copy size={15} />}
         </button>
         <span className="audience-chat-model">
-          <Sparkles size={15} /> {formatModel(result.trace.modelRef)}로 생성됨
+          <Sparkles size={15} /> {formatModel(result.trace.modelRef)}로
+          생성됨
         </span>
         <span aria-hidden="true">·</span>
         <span>{formatLatency(result.latencyMs)}</span>
       </div>
 
-      <div aria-label="GateLM 처리 정보" className="audience-chat-trace">
+      <div
+        aria-label="GateLM 처리 정보"
+        className="audience-chat-trace"
+      >
         {details.map((detail) => (
           <span data-tone={detail.tone} key={detail.key}>
             {detail.label}
@@ -380,20 +1195,22 @@ function AssistantResponse({
         ))}
       </div>
 
-      {result.trace.cacheStatus === "miss" && result.outcome === "success" && (
-        <button
-          className="audience-chat-repeat"
-          disabled={disabled}
-          onClick={onRepeat}
-          type="button"
-        >
-          <RefreshCw size={14} /> 같은 요청 다시 보내기
-        </button>
-      )}
+      {result.trace.cacheStatus === "miss" &&
+        result.outcome === "success" && (
+          <button
+            className="audience-chat-repeat"
+            disabled={disabled}
+            onClick={onRepeat}
+            type="button"
+          >
+            <RefreshCw size={14} /> 같은 요청 다시 보내기
+          </button>
+        )}
 
       {result.trace.cacheStatus === "hit" && (
         <p className="audience-chat-cache-note">
-          <DatabaseZap size={14} /> 외부 모델 호출 없이 저장된 응답을 반환했습니다.
+          <DatabaseZap size={14} /> 외부 모델 호출 없이 저장된 응답을
+          반환했습니다.
         </p>
       )}
     </div>
@@ -404,7 +1221,7 @@ function getTraceDetails(result: AudienceRequestResult): TraceDetail[] {
   const details: TraceDetail[] = [
     {
       key: "http",
-      label: `HTTP ${result.status}`,
+      label: "HTTP " + result.status,
       tone:
         result.outcome === "success"
           ? "default"
@@ -425,29 +1242,74 @@ function getTraceDetails(result: AudienceRequestResult): TraceDetail[] {
     details.push({
       key: "cache",
       label: formatCache(result.trace.cacheStatus),
-      tone: result.trace.cacheStatus === "hit" ? "success" : "default"
+      tone:
+        result.trace.cacheStatus === "hit" ? "success" : "default"
     });
   }
   if (result.trace.maskingAction !== "unknown") {
     details.push({
       key: "masking",
       label: formatMasking(result.trace.maskingAction),
-      tone: result.trace.maskingAction === "blocked" ? "danger" : "default"
+      tone:
+        result.trace.maskingAction === "blocked"
+          ? "danger"
+          : "default"
     });
   }
 
   return details;
 }
 
+function buildClientSchedulePrompt(statuses: ScheduleStatusMap) {
+  const statusLabels: Record<ScheduleStatus, string> = {
+    completed: "완료",
+    "in-progress": "진행 중",
+    planned: "예정"
+  };
+  const scheduleLines = PROJECT_SCHEDULE_ITEMS.map(
+    (item) =>
+      item.dateLabel +
+      " | " +
+      item.title +
+      " | " +
+      statusLabels[statuses[item.id] ?? "planned"]
+  );
+
+  return [
+    "다음 프로젝트 업무별 진행 현황과 예정일을 고객사에 공유할 안내 문안으로 작성하세요.",
+    ...scheduleLines,
+    "완료된 업무, 진행 중인 업무, 예정된 업무를 구분하고 제공되지 않은 변경이나 사유는 추측하지 마세요."
+  ]
+    .join("\n")
+    .slice(0, 300);
+}
+
+function buildChartAnalysisPrompt(values: number[]) {
+  const data = values
+    .map(
+      (value, index) =>
+        CHART_MONTH_LABELS[index] + " " + value + "명"
+    )
+    .join(", ");
+  return (
+    "다음은 최근 6개월 신규 고객 유입 수입니다. " +
+    data +
+    ". 전체 유입 추세, 전월 대비 가장 큰 변화, 고객 유입이 가장 많고 적은 달, 추가로 확인할 점을 간결하게 분석하세요."
+  );
+}
 function resizeComposer(element: HTMLTextAreaElement) {
   element.style.height = "auto";
-  element.style.height = `${Math.min(element.scrollHeight, 132)}px`;
+  element.style.height =
+    Math.min(element.scrollHeight, 132) + "px";
 }
 
 function formatLatency(milliseconds: number) {
-  if (milliseconds < 1_000) return `${milliseconds}ms 소요`;
+  if (milliseconds < 1_000) return milliseconds + "ms 소요";
   const seconds = milliseconds / 1_000;
-  return `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)}초 소요`;
+  return (
+    (seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)) +
+    "초 소요"
+  );
 }
 
 function formatRouting(trace: GateLMTrace) {
@@ -468,7 +1330,7 @@ function formatRouting(trace: GateLMTrace) {
   const difficulty = trace.difficulty
     ? difficultyLabels[trace.difficulty] ?? trace.difficulty
     : "분류";
-  return `${category} · ${difficulty}`;
+  return category + " · " + difficulty;
 }
 
 function formatModel(modelRef: string | null) {

@@ -24,18 +24,18 @@ export const AUDIENCE_SERVICES: readonly AudienceService[] = [
   },
   {
     id: "meeting-summary",
-    name: "회의록 요약",
-    category: "생산성 AI",
-    summary: "회의 메모에서 결정사항, 담당자와 기한을 구조화합니다.",
-    actionLabel: "회의록 요약하기",
+    name: "차트 분석",
+    category: "데이터 분석 AI",
+    summary: "최근 6개월 신규 고객 유입의 흐름과 주요 변화를 해석합니다.",
+    actionLabel: "유입 추세 분석하기",
     fixtures: AUDIENCE_FIXTURES["meeting-summary"]
   },
   {
     id: "email-translation",
-    name: "이메일 번역",
-    category: "번역 AI",
-    summary: "구체적인 한국어 원문을 자연스러운 비즈니스 영어로 번역합니다.",
-    actionLabel: "이메일 번역하기",
+    name: "일정 공유",
+    category: "프로젝트 커뮤니케이션 AI",
+    summary: "프로젝트 진행 상태를 고객사 공유용 일정 안내로 작성합니다.",
+    actionLabel: "일정 안내 작성하기",
     fixtures: AUDIENCE_FIXTURES["email-translation"]
   },
   {

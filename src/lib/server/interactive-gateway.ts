@@ -88,7 +88,7 @@ class FixtureGatewayAdapter implements GatewayAdapter {
     }
 
     await delay(520);
-    const content = FIXTURE_SUCCESS_MESSAGE;
+    const content = buildFixtureResponse(service.id, prompt);
     this.cache.set(cacheKey, content);
 
     return {
@@ -322,7 +322,11 @@ function inferFixtureRouting(serviceId: string, prompt: string) {
     ? "complex" as const
     : "simple" as const;
   const category = serviceId === "meeting-summary"
-    ? /회의|요약|정리/.test(prompt) ? "summarization" : "general"
+    ? /차트|데이터|분석/.test(prompt)
+      ? "reasoning"
+      : /회의|요약|정리/.test(prompt)
+        ? "summarization"
+        : "general"
     : serviceId === "smart-completion"
       ? "code"
       : "general";
@@ -333,6 +337,125 @@ function inferFixtureRouting(serviceId: string, prompt: string) {
   };
 }
 
+function buildFixtureResponse(serviceId: string, prompt: string) {
+  if (
+    serviceId === "email-translation" &&
+    prompt.includes("고객사에 공유할 안내 문안")
+  ) {
+    const scheduleItems = Array.from(
+      prompt.matchAll(
+        /(7월 \d{1,2}일) \| ([^|\n]+) \| (완료|진행 중|예정)/g
+      ),
+      (match) => ({
+        date: match[1]!,
+        title: match[2]!.trim(),
+        status: match[3]!
+      })
+    );
+    if (scheduleItems.length > 0) {
+      const section = (heading: string, status: string) => {
+        const matchingItems = scheduleItems.filter(
+          (item) => item.status === status
+        );
+        return [
+          heading,
+          ...(matchingItems.length > 0
+            ? matchingItems.map(
+                (item) => "- " + item.date + " · " + item.title
+              )
+            : ["- 해당 일정 없음"])
+        ].join("\n");
+      };
+
+      return [
+        "안녕하세요. 프로젝트 업무별 진행 현황을 공유드립니다.",
+        "",
+        section("완료된 일정", "완료"),
+        "",
+        section("진행 중인 일정", "진행 중"),
+        "",
+        section("예정된 일정", "예정"),
+        "",
+        "이후 일정의 진행 상태가 변경되면 다시 안내드리겠습니다. 협조해 주셔서 감사합니다."
+      ].join("\n");
+    }
+  }
+
+  if (
+    serviceId !== "meeting-summary" ||
+    !prompt.includes("신규 고객 유입 수")
+  ) {
+    return FIXTURE_SUCCESS_MESSAGE;
+  }
+
+  const values = Array.from(
+    prompt.matchAll(/\d+월\s+(\d{1,3})명/g),
+    (match) => Number(match[1])
+  ).slice(0, 6);
+  if (
+    values.length !== 6 ||
+    values.some((value) => !Number.isFinite(value))
+  ) {
+    return FIXTURE_SUCCESS_MESSAGE;
+  }
+
+  const first = values[0]!;
+  const last = values.at(-1)!;
+  const totalChange = last - first;
+  const direction =
+    totalChange > 0
+      ? Math.abs(totalChange) + "명 증가"
+      : totalChange < 0
+        ? Math.abs(totalChange) + "명 감소"
+        : "같은 수준";
+
+  let largestChangeIndex = 1;
+  let largestChange = values[1]! - values[0]!;
+  for (let index = 2; index < values.length; index += 1) {
+    const change = values[index]! - values[index - 1]!;
+    if (Math.abs(change) > Math.abs(largestChange)) {
+      largestChange = change;
+      largestChangeIndex = index;
+    }
+  }
+
+  const maximum = Math.max(...values);
+  const minimum = Math.min(...values);
+  const maximumMonth = values.indexOf(maximum) + 1;
+  const minimumMonth = values.indexOf(minimum) + 1;
+  const largestChangeDescription =
+    largestChange === 0
+      ? "월별 유입 수가 모두 같아 눈에 띄는 변동이 없습니다."
+      : largestChangeIndex +
+        "월에서 " +
+        (largestChangeIndex + 1) +
+        "월 사이에 " +
+        Math.abs(largestChange) +
+        "명 " +
+        (largestChange > 0 ? "증가" : "감소") +
+        "해 가장 큰 변화가 나타났습니다.";
+
+  return [
+    "1월 " +
+      first +
+      "명에서 6월 " +
+      last +
+      "명으로 " +
+      direction +
+      "했습니다.",
+    largestChangeDescription,
+    "신규 고객 유입이 가장 많았던 달은 " +
+      maximumMonth +
+      "월(" +
+      maximum +
+      "명), 가장 적었던 달은 " +
+      minimumMonth +
+      "월(" +
+      minimum +
+      "명)입니다.",
+    "변화 원인을 확인하려면 해당 월의 마케팅 채널별 유입, 캠페인 집행 내역과 가입 전환율을 함께 살펴보는 것이 좋습니다."
+  ].join("\n");
+}
 function containsSyntheticSensitiveData(prompt: string) {
   return /\b\d{6}-[1-4]\d{6}\b/.test(prompt) || /(?:sk|ghp)_[A-Za-z0-9_-]{12,}/.test(prompt);
 }
