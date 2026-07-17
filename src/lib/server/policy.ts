@@ -136,7 +136,7 @@ class ControlPlanePolicyAdapter implements PolicyAdapter {
         limit: enabled ? env.GATELM_RATE_LIMIT_PER_MINUTE : active.rateLimit.limit
       },
       cachePolicy: {
-        enabled: false,
+        enabled: active.cachePolicy.enabled,
         ttlSeconds: active.cachePolicy.ttlSeconds
       }
     });
@@ -157,7 +157,7 @@ class ControlPlanePolicyAdapter implements PolicyAdapter {
     if (
       !verified.success ||
       verified.data.rateLimit.enabled !== enabled ||
-      verified.data.cachePolicy.enabled
+      verified.data.cachePolicy.enabled !== active.cachePolicy.enabled
     ) {
       return { ok: false, active: null, code: "verification_failed" };
     }

@@ -6,15 +6,14 @@ import {
 } from "@/lib/server/auth";
 import { getPolicyAdapter } from "@/lib/server/policy";
 import { assertSameOrigin, jsonResponse, toErrorResponse } from "@/lib/server/http";
-import { getAudienceStore } from "@/lib/server/store";
+import { getAudienceStore, type SessionPatch } from "@/lib/server/store";
 
 export async function GET(request: NextRequest) {
   try {
     requirePresenterSession(request);
     const store = getAudienceStore();
     const session = await store.getCurrentSession();
-    const stats = session ? await store.getStats(session.id) : null;
-    return jsonResponse({ session, stats });
+    return jsonResponse({ session });
   } catch (error) {
     return toErrorResponse(error);
   }
@@ -28,10 +27,15 @@ export async function POST(request: NextRequest) {
     const store = getAudienceStore();
     let session = await store.createSession();
     const policy = await getPolicyAdapter().readState();
+    const patch: SessionPatch = {
+      access: "OPEN",
+      emergencyStopped: false
+    };
     if (policy.ok && policy.active !== null) {
-      session = (await store.updateSession(session.id, { rateLimitActive: policy.active })) ?? session;
+      patch.rateLimitActive = policy.active;
     }
-    return jsonResponse({ session, stats: await store.getStats(session.id), policy });
+    session = (await store.updateSession(session.id, patch)) ?? session;
+    return jsonResponse({ session, policy });
   } catch (error) {
     return toErrorResponse(error);
   }

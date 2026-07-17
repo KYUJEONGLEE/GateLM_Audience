@@ -3,20 +3,37 @@ import { describe, expect, it, vi } from "vitest";
 
 import { POST } from "@/app/api/audience/requests/route";
 import { AUDIENCE_COOKIE_NAME } from "@/lib/server/audience-cookie";
-import { setGatewayAdapterForTests, type GatewayAdapter } from "@/lib/server/gateway";
+import {
+  setGatewayAdapterForTests,
+  type GatewayAdapter
+} from "@/lib/server/interactive-gateway";
 import { getAudienceStore } from "@/lib/server/store";
+import type { GateLMTrace } from "@/lib/shared/types";
 
 const clientId = "957b1580-351a-4adf-8753-eb4e154191ef";
 const clientRequestId = "35b1ef79-2d57-491a-aa93-f8d706a0319e";
+const defaultPrompt = "배송이 늦어진 고객에게 사과와 현재 상태를 안내해줘.";
+
+const successTrace: GateLMTrace = {
+  cacheStatus: "miss",
+  maskingAction: "none",
+  category: "general",
+  difficulty: "simple",
+  modelRef: "low-cost",
+  routingReason: "category_difficulty_matrix",
+  providerCalled: true,
+  estimatedCostUsd: "0.00042"
+};
 
 describe("audience request route", () => {
-  it("maps a click to one Gateway call and replays the same idempotency key without recounting", async () => {
+  it("maps one user action to one Gateway call and replays an idempotency key", async () => {
     const execute = vi.fn<GatewayAdapter["execute"]>().mockResolvedValue({
       status: 200,
       outcome: "success",
       content: "Gateway success",
       gatewayRequestId: "request-1",
-      latencyMs: 12
+      latencyMs: 12,
+      trace: successTrace
     });
     setGatewayAdapterForTests({ execute });
     const store = getAudienceStore();
@@ -35,10 +52,17 @@ describe("audience request route", () => {
     expect(execute).toHaveBeenCalledWith(
       expect.objectContaining({ id: "customer-reply" }),
       expect.objectContaining({ id: "customer-reply-01", workId: "CUSTOMER_REPLY_001" }),
+      defaultPrompt,
       clientId,
       false
     );
-    expect(stats.totals).toEqual({ total: 1, success: 1, limited: 0, failed: 0 });
+    expect(stats.totals).toMatchObject({
+      total: 1,
+      success: 1,
+      limited: 0,
+      cacheMiss: 1,
+      providerCalled: 1
+    });
   });
 
   it("propagates a Gateway 429 and counts it only as a policy limit", async () => {
@@ -48,7 +72,13 @@ describe("audience request route", () => {
         outcome: "limited",
         content: "policy",
         gatewayRequestId: "request-429",
-        latencyMs: 8
+        latencyMs: 8,
+        trace: {
+          ...successTrace,
+          cacheStatus: "bypass",
+          providerCalled: false,
+          estimatedCostUsd: "0"
+        }
       })
     });
     const store = getAudienceStore();
@@ -58,7 +88,13 @@ describe("audience request route", () => {
     const response = await POST(requestFor(session.code, clientRequestId));
     const stats = await store.getStats(session.id);
     expect(response.status).toBe(429);
-    expect(stats.totals).toEqual({ total: 1, success: 0, limited: 1, failed: 0 });
+    expect(stats.totals).toMatchObject({
+      total: 1,
+      success: 0,
+      limited: 1,
+      cacheBypass: 1,
+      providerCalled: 0
+    });
   });
 
   it("does not call Gateway when the session is closed", async () => {
@@ -100,6 +136,7 @@ function requestFor(
     body: JSON.stringify({
       clientRequestId: requestId,
       fixtureId,
+      prompt: defaultPrompt,
       sessionCode,
       serviceId: "customer-reply"
     })

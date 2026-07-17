@@ -99,7 +99,7 @@ describe("Control Plane policy adapter", () => {
         jsonResponse({
           ...activeConfig,
           rateLimit: { enabled: true, limit: 20 },
-          cachePolicy: { enabled: false, ttlSeconds: 300 }
+          cachePolicy: { enabled: true, ttlSeconds: 300 }
         })
       );
 
@@ -115,7 +115,7 @@ describe("Control Plane policy adapter", () => {
       models: typeof activeConfig.models;
     };
     expect(draft.rateLimit).toEqual({ enabled: true, limit: 20 });
-    expect(draft.cachePolicy).toEqual({ enabled: false, ttlSeconds: 300 });
+    expect(draft.cachePolicy).toEqual({ enabled: true, ttlSeconds: 300 });
     expect(draft.routingPolicy).toEqual(routingPolicy);
     expect(draft.models).toEqual(activeConfig.models);
     const headers = draftInit?.headers as Record<string, string>;

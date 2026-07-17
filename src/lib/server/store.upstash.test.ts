@@ -47,7 +47,17 @@ describe("Upstash REST audience store", () => {
       outcome: "limited",
       content: null,
       gatewayRequestId: "gateway-upstash-request",
-      latencyMs: 8
+      latencyMs: 8,
+      trace: {
+        cacheStatus: "bypass",
+        maskingAction: "none",
+        category: "general",
+        difficulty: "simple",
+        modelRef: null,
+        routingReason: "rate_limit",
+        providerCalled: false,
+        estimatedCostUsd: "0"
+      }
     };
     await store.recordRequestResult(session.id, result);
     const now = Date.now();

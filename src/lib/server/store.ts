@@ -164,7 +164,7 @@ class MemoryAudienceStore implements AudienceStore {
   }
 }
 
-type RedisOutcome = "success" | "limited" | "failed";
+type RedisCounter = Exclude<keyof ServiceStats, "total">;
 
 interface AudienceRedisBackend {
   setIfAbsent(key: string, value: string, ttlSeconds?: number): Promise<boolean>;
@@ -179,7 +179,7 @@ interface AudienceRedisBackend {
   ): Promise<void>;
   recordResult(
     statsKeys: string[],
-    outcome: RedisOutcome,
+    counters: RedisCounter[],
     resultStorageKey: string,
     serializedResult: string,
     ttlSeconds: number
@@ -274,15 +274,15 @@ export class RedisAudienceStore implements AudienceStore {
   }
 
   async recordRequestResult(sessionId: string, result: AudienceRequestResult) {
-    const outcome =
-      result.outcome === "success"
-        ? "success"
-        : result.outcome === "limited"
-          ? "limited"
-          : "failed";
+    const counters: RedisCounter[] = [result.outcome];
+    if (result.trace.cacheStatus === "hit") counters.push("cacheHit");
+    else if (result.trace.cacheStatus === "miss") counters.push("cacheMiss");
+    else if (result.trace.cacheStatus === "bypass") counters.push("cacheBypass");
+    if (result.trace.difficulty === "simple" || result.trace.difficulty === "complex") counters.push(result.trace.difficulty);
+    if (result.trace.providerCalled) counters.push("providerCalled");
     await this.redis.recordResult(
       [totalsKey(sessionId), serviceStatsKey(sessionId, result.serviceId)],
-      outcome,
+      counters,
       resultKey(sessionId, result.clientRequestId),
       JSON.stringify(result),
       REQUEST_RESULT_SECONDS
@@ -379,7 +379,7 @@ class TcpRedisBackend implements AudienceRedisBackend {
 
   async recordResult(
     statsKeys: string[],
-    outcome: RedisOutcome,
+    counters: RedisCounter[],
     resultStorageKey: string,
     serializedResult: string,
     ttlSeconds: number
@@ -387,7 +387,7 @@ class TcpRedisBackend implements AudienceRedisBackend {
     const transaction = (await this.getRedis()).multi();
     for (const key of statsKeys) {
       transaction.hIncrBy(key, "total", 1);
-      transaction.hIncrBy(key, outcome, 1);
+      for (const counter of counters) transaction.hIncrBy(key, counter, 1);
     }
     transaction.set(resultStorageKey, serializedResult, { EX: ttlSeconds });
     await transaction.exec();
@@ -484,7 +484,7 @@ class UpstashRedisBackend implements AudienceRedisBackend {
 
   async recordResult(
     statsKeys: string[],
-    outcome: RedisOutcome,
+    counters: RedisCounter[],
     resultStorageKey: string,
     serializedResult: string,
     ttlSeconds: number
@@ -492,7 +492,7 @@ class UpstashRedisBackend implements AudienceRedisBackend {
     const transaction = this.redis.multi();
     for (const key of statsKeys) {
       transaction.hincrby(key, "total", 1);
-      transaction.hincrby(key, outcome, 1);
+      for (const counter of counters) transaction.hincrby(key, counter, 1);
     }
     transaction.set(resultStorageKey, serializedResult, { ex: ttlSeconds });
     await transaction.exec();
@@ -604,6 +604,12 @@ export function resetAudienceStoreForTests() {
 function incrementStats(stats: ServiceStats, result: AudienceRequestResult) {
   stats.total += 1;
   stats[result.outcome] += 1;
+  if (result.trace.cacheStatus === "hit") stats.cacheHit += 1;
+  else if (result.trace.cacheStatus === "miss") stats.cacheMiss += 1;
+  else if (result.trace.cacheStatus === "bypass") stats.cacheBypass += 1;
+  if (result.trace.difficulty === "simple") stats.simple += 1;
+  else if (result.trace.difficulty === "complex") stats.complex += 1;
+  if (result.trace.providerCalled) stats.providerCalled += 1;
 }
 
 function countActiveMemoryAudience(
@@ -666,7 +672,14 @@ function deserializeStats(raw: Record<string, unknown> | null): ServiceStats {
     total: Number(raw?.total ?? 0),
     success: Number(raw?.success ?? 0),
     limited: Number(raw?.limited ?? 0),
-    failed: Number(raw?.failed ?? 0)
+    blocked: Number(raw?.blocked ?? 0),
+    failed: Number(raw?.failed ?? 0),
+    cacheHit: Number(raw?.cacheHit ?? 0),
+    cacheMiss: Number(raw?.cacheMiss ?? 0),
+    cacheBypass: Number(raw?.cacheBypass ?? 0),
+    simple: Number(raw?.simple ?? 0),
+    complex: Number(raw?.complex ?? 0),
+    providerCalled: Number(raw?.providerCalled ?? 0)
   };
 }
 

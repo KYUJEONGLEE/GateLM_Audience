@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 
-import { AudienceClient } from "@/components/audience-client";
+import { AudienceExperienceClient } from "@/components/audience-experience-client";
 import { getServerEnv } from "@/lib/server/env";
 import { getAudienceStore } from "@/lib/server/store";
 import { getOperationalState } from "@/lib/shared/types";
@@ -23,7 +23,7 @@ export default async function JoinPage({
   }
 
   return (
-    <AudienceClient
+    <AudienceExperienceClient
       initialSession={{
         code: session.code,
         operationalState: getOperationalState(session),

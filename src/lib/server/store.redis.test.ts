@@ -38,7 +38,17 @@ describeRedis("standard Redis audience store", () => {
       outcome: "success",
       content: "Redis integration response",
       gatewayRequestId: "gateway-integration-request",
-      latencyMs: 12
+      latencyMs: 12,
+      trace: {
+        cacheStatus: "miss",
+        maskingAction: "none",
+        category: "general",
+        difficulty: "simple",
+        modelRef: "low-cost",
+        routingReason: "category_difficulty_matrix",
+        providerCalled: true,
+        estimatedCostUsd: "0.00042"
+      }
     };
     await store.recordRequestResult(session.id, result);
     const now = Date.now();

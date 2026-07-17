@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { readAudienceClientId } from "@/lib/server/audience-cookie";
-import { getGatewayAdapter } from "@/lib/server/gateway";
+import { getGatewayAdapter } from "@/lib/server/interactive-gateway";
 import {
   assertSameOrigin,
   HttpInputError,
@@ -20,6 +20,7 @@ import { SERVICE_IDS, getOperationalState, type AudienceRequestResult } from "@/
 const requestSchema = z.object({
   clientRequestId: z.string().uuid(),
   fixtureId: z.string().regex(/^[a-z0-9-]{1,64}$/),
+  prompt: z.string().trim().min(2).max(300),
   sessionCode: z.string().regex(/^[2-9A-HJ-NP-Z]{6}$/),
   serviceId: z.enum(SERVICE_IDS)
 }).strict();
@@ -96,6 +97,7 @@ export async function POST(request: NextRequest) {
     const gateway = await getGatewayAdapter().execute(
       service,
       fixture,
+      parsed.data.prompt,
       clientId,
       session.rateLimitActive
     );
@@ -114,6 +116,7 @@ export async function POST(request: NextRequest) {
 }
 
 function resultResponse(result: AudienceRequestResult, replayed: boolean) {
-  const httpStatus = result.status === 200 || result.status === 429 ? result.status : 502;
+  const publicStatuses = new Set([200, 403, 429]);
+  const httpStatus = publicStatuses.has(result.status) ? result.status : 502;
   return jsonResponse({ result, replayed }, { status: httpStatus });
 }

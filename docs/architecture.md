@@ -5,22 +5,26 @@
 ```text
 Audience browser
   -> same-origin Next.js Audience API
-    -> fixed fixture lookup
+    -> experience allowlist + 300-character prompt validation
     -> one GateLM Gateway POST /v1/chat/completions
       -> Rate Limit pre-check
       -> Provider
 
 Presenter browser
   -> signed presenter session + CSRF protected API
-    -> Redis session and statistics
-    -> GateLM Control Plane draft/publish API
+    -> create an already-open audience session
+    -> display the audience QR code
+
+GateLM admin browser
+  -> actual GateLM dashboard
+    -> observe requests and change runtime policies
 ```
 
 The existing `LLMOps-Gateway` repository is a read-only contract reference. No source file is copied from it and this repository is not intended to merge into it.
 
 ## GateLM request contract
 
-Each service owns ten safe, realistic fixtures. Card selection chooses a different fixture locally and does not call Gateway. The browser sends only an allowlisted `serviceId`, `fixtureId`, session code, and idempotency UUID; it never sends arbitrary prompt text. The server resolves that pair back to the authoritative fixture and performs one outbound Gateway fetch. The server adds:
+The server keeps an allowlisted fixture boundary, while the audience UI exposes one example-free input with no service selector. The browser sends a server-selected allowlisted `serviceId` and `fixtureId`, a free-form prompt of 2 to 300 characters, the session code, and an idempotency UUID. The server validates the hidden experience/fixture pair and performs one outbound Gateway fetch. The server adds:
 
 - `Authorization: Bearer <Gateway API Key>`
 - `X-GateLM-End-User-Id: <random audience client ID>`
@@ -28,7 +32,7 @@ Each service owns ten safe, realistic fixtures. Card selection chooses a differe
 
 No App Token is sent. The Project Gateway API Key resolves the default active Application, so the presentation Project should contain exactly one active Application.
 
-The request body is text-only, non-streaming, and uses `gate_lm.cache.mode=bypass`. The six feature IDs are:
+The request body is text-only and non-streaming. It does not bypass cache; the active GateLM runtime policy decides exact-cache lookup and storage. The server also asks GateLM for response metadata so the audience can see category, difficulty, model reference, cache status, masking action, Provider-call status, cost, and latency. The allowlist retains six feature IDs, while the live UI uses one hidden default feature:
 
 | Service | featureId |
 | --- | --- |
@@ -39,30 +43,24 @@ The request body is text-only, non-streaming, and uses `gate_lm.cache.mode=bypas
 | 냉장고 레시피 | `recipe-recommender` |
 | 스마트 자동완성 | `smart-completion` |
 
-The catalog intentionally mixes three business AI services and three everyday AI services. The 60 stable fixtures use unique `[WORK_ID:...]` markers. In fixture mode their deterministic responses come from the local development adapter. In real mode the configured Provider must resolve those work IDs; the Audience API never substitutes or fabricates a successful Gateway response.
+The live UI uses `customer-reply` as a hidden generic entry point; the prompt remains free-form and GateLM performs the visible routing decision. The 60 stable legacy fixtures remain as server-side allowlist and load-test data. Fixture mode simulates Cache MISS/HIT, routing metadata, synthetic sensitive-data blocking, and Rate Limit outcomes; real mode displays metadata returned by GateLM and never substitutes a successful Provider response.
 
 ## Result and counter semantics
 
 - Closed sessions, malformed payloads, presenter auth failures, and Audience API throttles do not call Gateway and do not change Gateway statistics.
 - A client-generated UUID is claimed atomically before Gateway execution. Replaying it returns the stored result without another Gateway call or counter increment.
-- A completed Gateway adapter result increments total plus exactly one of success, limited, or failed.
+- A completed Gateway adapter result increments total plus exactly one of success, limited, blocked, or failed, together with cache, difficulty, and Provider-call counters.
 - Gateway `200` returns the actual assistant content.
-- Gateway `429` is returned to the browser as HTTP 429 with the fixed organization policy message.
+- Gateway `403` safety blocks and `429` policy limits are returned with fixed public messages and no upstream error body.
 - Other upstream statuses are summarized as an Audience API `502`; upstream error bodies are never returned.
 
-Redis `SET NX`, hash increments, transactions, and a Lua fixed window provide cross-instance consistency. Real mode selects either the standard TCP adapter through `REDIS_URL` or the connectionless Upstash REST adapter through its server-only URL and token. Both implement the same store contract; fixture mode uses the same interface in memory and is visibly labelled in both UIs.
+Redis `SET NX`, hash increments, transactions, and a Lua fixed window provide cross-instance consistency. Real mode selects either the standard TCP adapter through `REDIS_URL` or the connectionless Upstash REST adapter through its server-only URL and token. Both implement the same store contract; fixture mode uses the same interface in memory for development.
 
-## Presenter policy control
+## Presenter handoff
 
-The current GateLM Control Plane protects runtime-config writes with the `gatelm_session` admin cookie. Its internal service token is read-only. In real mode the Audience server therefore requires a short-lived `GATELM_CONTROL_PLANE_SESSION_TOKEN`.
+The presenter UI is intentionally limited to authentication, creation of an already-open audience session, and QR display. It does not show local request statistics, readiness data, session controls, challenges, or policy controls. After the audience joins, the presenter switches to the actual GateLM dashboard, which is the source of truth for request traffic and runtime policy changes.
 
-Policy activation performs three server-only requests:
-
-1. Read the active runtime config.
-2. Create a draft preserving budget, safety, routing, model, pricing, and capture settings while changing application Rate Limit and disabling exact cache.
-3. Publish the draft and verify the returned active state.
-
-The local session state changes only after the publish response verifies the requested Rate Limit state. Missing or expired Control Plane credentials fail closed and the UI does not claim the policy changed.
+The protected control and statistics endpoints remain available for fixture tests, load tests, and internal diagnostics, but the real presentation flow does not use them.
 
 ## Security boundaries
 

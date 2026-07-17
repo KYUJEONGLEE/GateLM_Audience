@@ -27,7 +27,14 @@ export type ServiceStats = {
   total: number;
   success: number;
   limited: number;
+  blocked: number;
   failed: number;
+  cacheHit: number;
+  cacheMiss: number;
+  cacheBypass: number;
+  simple: number;
+  complex: number;
+  providerCalled: number;
 };
 
 export type StatsSnapshot = {
@@ -43,16 +50,28 @@ export type AudienceSessionView = {
   challengeActive: boolean;
 };
 
+export type GateLMTrace = {
+  cacheStatus: "hit" | "miss" | "bypass" | "error" | "unknown";
+  maskingAction: "none" | "redacted" | "blocked" | "unknown";
+  category: string | null;
+  difficulty: string | null;
+  modelRef: string | null;
+  routingReason: string | null;
+  providerCalled: boolean | null;
+  estimatedCostUsd: string | null;
+};
+
 export type AudienceRequestResult = {
   source: "gateway";
   clientRequestId: string;
   serviceId: ServiceId;
   fixtureId: string;
   status: number;
-  outcome: "success" | "limited" | "failed";
+  outcome: "success" | "limited" | "blocked" | "failed";
   content: string | null;
   gatewayRequestId: string | null;
   latencyMs: number;
+  trace: GateLMTrace;
 };
 
 export function getOperationalState(session: SessionRecord): OperationalState {
@@ -64,7 +83,19 @@ export function getOperationalState(session: SessionRecord): OperationalState {
 }
 
 export function emptyServiceStats(): ServiceStats {
-  return { total: 0, success: 0, limited: 0, failed: 0 };
+  return {
+    total: 0,
+    success: 0,
+    limited: 0,
+    blocked: 0,
+    failed: 0,
+    cacheHit: 0,
+    cacheMiss: 0,
+    cacheBypass: 0,
+    simple: 0,
+    complex: 0,
+    providerCalled: 0
+  };
 }
 
 export function emptyStatsSnapshot(): StatsSnapshot {

@@ -1636,3 +1636,156 @@ p {
     transition-duration: 0.01ms !important;
   }
 }
+/* Presenter handoff screen: QR only, then switch to the real GateLM dashboard. */
+body:has(.presenter-qr-shell) {
+  background: #FFFFFF;
+}
+
+.presenter-qr-shell {
+  width: min(100%, 1100px);
+  min-height: 100dvh;
+  padding: 0 32px 48px;
+  background: #FFFFFF;
+}
+
+.presenter-qr-shell .presenter-qr-header {
+  position: static;
+  min-height: 70px;
+  border-bottom: 0;
+  background: #FFFFFF;
+  backdrop-filter: none;
+}
+
+.presenter-qr-shell .presenter-qr-header h1 {
+  font-size: 19px;
+}
+
+.presenter-qr-stage {
+  display: flex;
+  min-height: calc(100dvh - 118px);
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  padding: 28px 0 52px;
+  text-align: center;
+}
+
+.presenter-qr-title h2 {
+  color: var(--ink);
+  font-size: clamp(25px, 3.2vw, 36px);
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.presenter-qr-title p {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.presenter-qr-visual {
+  display: grid;
+  width: 384px;
+  height: 384px;
+  margin-top: 28px;
+  place-items: center;
+  border: 1px solid #E3EAE8;
+  border-radius: 24px;
+  padding: 11px;
+  background: #FFFFFF;
+  box-shadow: 0 18px 48px rgba(19, 43, 45, 0.1);
+}
+
+.presenter-qr-visual img,
+.presenter-qr-placeholder {
+  width: 360px;
+  height: 360px;
+  border-radius: 15px;
+  background: #FFFFFF;
+}
+
+.presenter-qr-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--brand);
+}
+
+.presenter-qr-code {
+  margin-top: 22px;
+  color: var(--ink);
+  font-family: Consolas, "SFMono-Regular", monospace;
+  font-size: 28px;
+  letter-spacing: 7px;
+  line-height: 1;
+}
+
+.presenter-qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.presenter-qr-actions .secondary-button {
+  min-height: 42px;
+  border-radius: 999px;
+  padding: 9px 14px;
+}
+
+.presenter-qr-empty p {
+  max-width: 360px;
+  margin-bottom: 8px;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
+}
+
+@media (max-width: 680px) {
+  .presenter-qr-shell {
+    padding: 0 18px calc(32px + env(safe-area-inset-bottom));
+  }
+
+  .presenter-qr-shell .presenter-qr-header {
+    min-height: calc(62px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .presenter-qr-stage {
+    min-height: calc(100dvh - 94px - env(safe-area-inset-top));
+    padding: 22px 0 36px;
+  }
+
+  .presenter-qr-title h2 {
+    font-size: 25px;
+  }
+
+  .presenter-qr-title p {
+    font-size: 13px;
+  }
+
+  .presenter-qr-visual {
+    width: min(316px, 88vw);
+    height: min(316px, 88vw);
+    border-radius: 20px;
+  }
+
+  .presenter-qr-visual img,
+  .presenter-qr-placeholder {
+    width: min(292px, calc(88vw - 24px));
+    height: min(292px, calc(88vw - 24px));
+  }
+
+  .presenter-qr-code {
+    font-size: 24px;
+    letter-spacing: 5px;
+  }
+
+  .presenter-qr-actions {
+    width: 100%;
+  }
+
+  .presenter-qr-actions .secondary-button {
+    flex: 1 1 145px;
+  }
+}

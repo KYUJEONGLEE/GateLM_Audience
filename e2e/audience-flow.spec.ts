@@ -4,7 +4,7 @@ const presenterSecret =
   process.env.E2E_PRESENTER_SECRET ??
   "test-only-presenter-secret-at-least-32-characters";
 
-test("one audience action becomes one request, then GateLM policy produces 429", async ({
+test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", async ({
   context,
   page
 }) => {
@@ -18,82 +18,107 @@ test("one audience action becomes one request, then GateLM policy produces 429",
       response.request().method() === "GET" &&
       response.url().endsWith("/api/presenter/session")
   );
-  await page.getByRole("button", { name: "인증하기" }).click();
+  await page.getByRole("button", { name: "로그인" }).click();
   await sessionBootstrap;
-  const emptyCreate = page.locator(".empty-session").getByRole("button", { name: "새 세션 만들기" });
-  const panelCreate = page.locator(".session-panel").getByRole("button", { name: "새 세션" });
-  if (await emptyCreate.isVisible()) {
-    await emptyCreate.click();
+  const firstQrButton = page.getByRole("button", { name: "QR 만들기" });
+  const nextQrButton = page.getByRole("button", { name: "새 QR" });
+  const sessionCreated = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith("/api/presenter/session")
+  );
+  if (await firstQrButton.isVisible()) {
+    await firstQrButton.click();
   } else {
-    await panelCreate.click();
+    await nextQrButton.click();
   }
+  await sessionCreated;
 
-  const code = (await page.locator(".join-details > strong").textContent())?.trim();
+  const code = (await page.locator(".presenter-qr-code").textContent())?.trim();
   expect(code).toMatch(/^[2-9A-HJ-NP-Z]{6}$/);
-  await page.locator(".segmented-control").getByRole("button", { name: "OPEN" }).click();
-  await expect(page.getByText("OPEN", { exact: true }).first()).toBeVisible();
+  await expect(page.locator(".metric-card, .control-panel, .readiness-section")).toHaveCount(0);
 
   const audience = await context.newPage();
   collectConsoleErrors(audience, consoleErrors);
   let audienceRequestCount = 0;
-  const requestedFixtureIds: string[] = [];
+  const requestedPrompts: string[] = [];
   audience.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/api/audience/requests")) {
       audienceRequestCount += 1;
-      const payload = request.postDataJSON() as { fixtureId?: string };
-      if (payload.fixtureId) requestedFixtureIds.push(payload.fixtureId);
+      const payload = request.postDataJSON() as { prompt?: string };
+      if (payload.prompt) requestedPrompts.push(payload.prompt);
     }
   });
 
   await audience.goto(`/join/${code}`);
-  await expect(audience.locator(".service-card")).toHaveCount(6);
+  await expect(audience.locator(".experience-service-card")).toHaveCount(0);
+  const audienceTitle = audience.getByRole("heading", {
+    level: 1,
+    name: "GateLM"
+  });
+  await expect(audienceTitle).toBeVisible();
+  await expect(audience.getByText("AI 요청이 대시보드에 집계됩니다")).toBeVisible();
+  const titleLineCount = await audience.locator(".audience-chat-heading p").evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return new Set(
+      Array.from(range.getClientRects()).map((rect) => Math.round(rect.top))
+    ).size;
+  });
+  expect(titleLineCount).toBe(1);
   await expectNoHorizontalOverflow(audience);
-  await page.bringToFront();
-  await expect(page.getByTestId("active-audience-count")).toHaveText("1");
-  await audience.bringToFront();
 
-  const fixtureText = audience.getByTestId("request-fixture-text");
-  const initialFixtureText = await fixtureText.textContent();
-  await audience.getByRole("button", { name: /오늘의 운세/ }).click();
-  const processButton = audience.getByRole("button", { name: "오늘 운세 보기" });
-  await expect(processButton).toBeEnabled();
-  await expect.poll(() => fixtureText.textContent()).not.toBe(initialFixtureText);
+  const prompt = "Redis 연결 지연이 증가했을 때 확인 순서를 알려줘.";
+  const textarea = audience.getByLabel("메시지");
+  await textarea.fill(prompt);
   expect(audienceRequestCount).toBe(0);
 
-  const submittedFixtureText = await fixtureText.textContent();
-  const submittedFixtureLabel = await audience.getByTestId("request-fixture-label").textContent();
+  const processButton = audience.getByRole("button", { name: "요청 보내기" });
+  await expect(processButton).toBeEnabled();
   await processButton.click();
   await expect(audience.getByText("HTTP 200")).toBeVisible();
-  await expect(audience.locator(".result-request-context")).toContainText(
-    submittedFixtureLabel ?? ""
-  );
-  await expect
-    .poll(() => audience.getByTestId("result-fixture-text").textContent())
-    .toBe(submittedFixtureText);
-  await expect.poll(() => fixtureText.textContent()).not.toBe(submittedFixtureText);
-  await expect(audience.getByText("1", { exact: true }).first()).toBeVisible();
+  await expect(audience.getByText("Cache MISS", { exact: true })).toBeVisible();
+  await expect(audience.getByText(prompt, { exact: true })).toBeVisible();
   expect(audienceRequestCount).toBe(1);
-  expect(requestedFixtureIds).toHaveLength(1);
+  expect(requestedPrompts).toEqual([prompt]);
+
+  await audience.getByRole("button", { name: "같은 요청 다시 보내기" }).click();
+  await expect(audience.getByText("Cache HIT", { exact: true })).toBeVisible();
+  await expect(audience.getByText("외부 모델 호출 없이 저장된 응답을 반환했습니다.")).toBeVisible();
+  expect(audienceRequestCount).toBe(2);
+  expect(requestedPrompts).toEqual([prompt, prompt]);
 
   await page.bringToFront();
-  await expect(page.locator('.metric-card[data-tone="success"] > strong')).toHaveText("1");
-  await page.getByRole("button", { name: "INACTIVE" }).click();
-  await expect(page.getByRole("button", { name: "ACTIVE" })).toBeVisible();
-  await audience.bringToFront();
-  await expect(audience.getByText("RATE LIMIT ACTIVE", { exact: true })).toBeVisible();
+  const rateLimitControlStatus = await page.evaluate(async () => {
+    const authResponse = await fetch("/api/presenter/auth", { cache: "no-store" });
+    const sessionResponse = await fetch("/api/presenter/session", { cache: "no-store" });
+    const auth = (await authResponse.json()) as { csrfToken?: string };
+    const current = (await sessionResponse.json()) as { session?: { id: string } };
+    if (!auth.csrfToken || !current.session) return 500;
+    const response = await fetch("/api/presenter/control", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-gatelm-audience-csrf": auth.csrfToken
+      },
+      body: JSON.stringify({
+        action: "rate-limit-enable",
+        sessionId: current.session.id
+      })
+    });
+    return response.status;
+  });
+  expect(rateLimitControlStatus).toBe(200);
 
+  await audience.bringToFront();
+  await textarea.fill("환불 절차를 세 단계로 안내해줘.");
   await processButton.click();
   await expect(audience.getByText("HTTP 429")).toBeVisible();
   await expect(
     audience.getByText("조직의 AI 사용량 정책에 따라 새로운 AI 서비스 요청을 처리할 수 없습니다")
   ).toBeVisible();
-  expect(audienceRequestCount).toBe(2);
-  expect(requestedFixtureIds).toHaveLength(2);
-  expect(requestedFixtureIds[1]).not.toBe(requestedFixtureIds[0]);
+  expect(audienceRequestCount).toBe(3);
 
-  await page.bringToFront();
-  await expect(page.locator('.metric-card[data-tone="limited"] > strong')).toHaveText("1");
-  await expect(page.locator('.metric-card[data-tone="default"] > strong')).toHaveText("2");
   expect(consoleErrors).toEqual([]);
 });
 
