@@ -2,7 +2,12 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { readAudienceClientId } from "@/lib/server/audience-cookie";
-import { getGatewayAdapter } from "@/lib/server/interactive-gateway";
+import { formatAudienceEmployeeId } from "@/lib/server/audience-identity";
+import {
+  getGatewayAdapter,
+  type GatewayExecution
+} from "@/lib/server/interactive-gateway";
+import type { GatewayStreamEvent } from "@/lib/server/interactive-gateway-stream";
 import {
   assertSameOrigin,
   HttpInputError,
@@ -15,7 +20,11 @@ import {
   AUDIENCE_SERVICE_BY_ID,
   getAudienceFixture
 } from "@/lib/shared/services";
-import { SERVICE_IDS, getOperationalState, type AudienceRequestResult } from "@/lib/shared/types";
+import {
+  SERVICE_IDS,
+  getOperationalState,
+  type AudienceRequestResult
+} from "@/lib/shared/types";
 
 const requestSchema = z.object({
   clientRequestId: z.string().uuid(),
@@ -32,11 +41,15 @@ export async function POST(request: NextRequest) {
     if (!clientId) {
       throw new HttpInputError(403, "audience_session_required", "참여 화면을 다시 열어 주세요.");
     }
-
     const parsed = requestSchema.safeParse(await readJsonBody(request));
     if (!parsed.success) {
       throw new HttpInputError(400, "invalid_request", "허용되지 않은 요청입니다.");
     }
+    const wantsStream =
+      request.headers
+        .get("accept")
+        ?.toLowerCase()
+        .includes("text/event-stream") ?? false;
 
     const service = AUDIENCE_SERVICE_BY_ID.get(parsed.data.serviceId);
     if (!service) {
@@ -55,6 +68,15 @@ export async function POST(request: NextRequest) {
     if (getOperationalState(session) === "CLOSED") {
       throw new HttpInputError(423, "session_closed", "현재 AI 서비스 요청이 닫혀 있습니다.");
     }
+
+    const audienceNumber = await store.getOrAssignAudienceNumber(
+      session.id,
+      clientId
+    );
+    const gatewayEndUser = {
+      dashboardId: formatAudienceEmployeeId(audienceNumber),
+      transportId: clientId
+    };
 
     const publicLimit = await store.consumeFixedWindow(
       `audience:${session.id}:${clientId}`,
@@ -77,11 +99,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const claimed = await store.claimRequest(session.id, parsed.data.clientRequestId);
+    const claimed = await store.claimRequest(
+      session.id,
+      parsed.data.clientRequestId
+    );
     if (!claimed) {
-      const completed = await store.getRequestResult(session.id, parsed.data.clientRequestId);
+      const completed = await store.getRequestResult(
+        session.id,
+        parsed.data.clientRequestId
+      );
       if (completed) {
-        return resultResponse(completed, true);
+        return wantsStream
+          ? completedStreamResponse(completed, true)
+          : resultResponse(completed, true);
       }
       return jsonResponse(
         {
@@ -94,11 +124,34 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const gateway = await getGatewayAdapter().execute(
+    const gatewayAdapter = getGatewayAdapter();
+    if (wantsStream && gatewayAdapter.stream) {
+      const gatewayEvents = gatewayAdapter.stream(
+        service,
+        fixture,
+        parsed.data.prompt,
+        gatewayEndUser,
+        session.rateLimitActive,
+        request.signal
+      );
+      return gatewayStreamResponse(gatewayEvents, async (execution) => {
+        const result: AudienceRequestResult = {
+          source: "gateway",
+          clientRequestId: parsed.data.clientRequestId,
+          serviceId: service.id,
+          fixtureId: fixture.id,
+          ...execution
+        };
+        await store.recordRequestResult(session.id, result);
+        return result;
+      });
+    }
+
+    const gateway = await gatewayAdapter.execute(
       service,
       fixture,
       parsed.data.prompt,
-      clientId,
+      gatewayEndUser,
       session.rateLimitActive
     );
     const result: AudienceRequestResult = {
@@ -113,6 +166,125 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     return toErrorResponse(error);
   }
+}
+
+function gatewayStreamResponse(
+  events: AsyncIterable<GatewayStreamEvent>,
+  complete: (execution: GatewayExecution) => Promise<AudienceRequestResult>
+) {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      void pipeGatewayEvents(events, complete, controller, encoder);
+    }
+  });
+
+  return new Response(body, {
+    status: 200,
+    headers: streamHeaders()
+  });
+}
+
+async function pipeGatewayEvents(
+  events: AsyncIterable<GatewayStreamEvent>,
+  complete: (execution: GatewayExecution) => Promise<AudienceRequestResult>,
+  controller: ReadableStreamDefaultController<Uint8Array>,
+  encoder: TextEncoder
+) {
+  let completed = false;
+  try {
+    for await (const event of events) {
+      if (event.type === "delta") {
+        if (!safeEnqueue(controller, encodeSseEvent(encoder, "delta", {
+          content: event.content
+        }))) {
+          return;
+        }
+        continue;
+      }
+
+      const result = await complete(event.execution);
+      completed = safeEnqueue(
+        controller,
+        encodeSseEvent(encoder, "complete", { result, replayed: false })
+      );
+      break;
+    }
+
+    if (!completed) {
+      safeEnqueue(
+        controller,
+        encodeSseEvent(encoder, "error", {
+          error: {
+            code: "stream_incomplete",
+            message: "응답 스트림이 완료되기 전에 종료되었습니다."
+          }
+        })
+      );
+    }
+  } catch {
+    safeEnqueue(
+      controller,
+      encodeSseEvent(encoder, "error", {
+        error: {
+          code: "stream_failed",
+          message: "GateLM 응답 스트림을 처리하지 못했습니다."
+        }
+      })
+    );
+  } finally {
+    safeClose(controller);
+  }
+}
+
+function completedStreamResponse(
+  result: AudienceRequestResult,
+  replayed: boolean
+) {
+  return new Response(
+    `event: complete\ndata: ${JSON.stringify({ result, replayed })}\n\n`,
+    { status: 200, headers: streamHeaders() }
+  );
+}
+
+function encodeSseEvent(
+  encoder: TextEncoder,
+  event: "delta" | "complete" | "error",
+  payload: unknown
+) {
+  return encoder.encode(
+    `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`
+  );
+}
+
+function safeEnqueue(
+  controller: ReadableStreamDefaultController<Uint8Array>,
+  value: Uint8Array
+) {
+  try {
+    controller.enqueue(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safeClose(
+  controller: ReadableStreamDefaultController<Uint8Array>
+) {
+  try {
+    controller.close();
+  } catch {
+    // The browser may have already closed the stream.
+  }
+}
+
+function streamHeaders() {
+  return {
+    "Cache-Control": "no-cache, no-transform",
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "X-Accel-Buffering": "no"
+  };
 }
 
 function resultResponse(result: AudienceRequestResult, replayed: boolean) {

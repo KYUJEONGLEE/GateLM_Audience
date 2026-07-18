@@ -34,6 +34,10 @@ describe("Upstash REST audience store", () => {
     const session = await store.createSession();
     expect(await store.getSessionByCode(session.code)).toEqual(session);
 
+    expect(await store.getOrAssignAudienceNumber(session.id, "client-a")).toBe(1);
+    expect(await store.getOrAssignAudienceNumber(session.id, "client-a")).toBe(1);
+    expect(await store.getOrAssignAudienceNumber(session.id, "client-b")).toBe(2);
+
     const requestId = randomUUID();
     expect(await store.claimRequest(session.id, requestId)).toBe(true);
     expect(await store.claimRequest(session.id, requestId)).toBe(false);
@@ -160,6 +164,18 @@ function executeRedisCommand(
     return 1;
   }
   if (name === "eval") {
+    if (Number(args[1]) === 2) {
+      const assignmentKey = String(args[2]);
+      const counterKey = String(args[3]);
+      const existing = strings.get(assignmentKey);
+      if (existing !== undefined) return Number(existing);
+
+      const next = Number(strings.get(counterKey) ?? "0") + 1;
+      strings.set(counterKey, String(next));
+      strings.set(assignmentKey, String(next));
+      return next;
+    }
+
     const key = String(args[2]);
     const next = (windows.get(key) ?? 0) + 1;
     windows.set(key, next);

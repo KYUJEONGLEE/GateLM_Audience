@@ -18,6 +18,8 @@ const envSchema = z.object({
   GATELM_CONTROL_PLANE_SESSION_TOKEN: z.string().min(20).optional(),
   GATELM_GATEWAY_APP_TOKEN: z.string().min(12).optional(),
   GATELM_GATEWAY_API_KEY: z.string().min(12).optional(),
+  GATELM_CHART_GATEWAY_API_KEY: z.string().min(12).optional(),
+  GATELM_SCHEDULE_GATEWAY_API_KEY: z.string().min(12).optional(),
   GATELM_GATEWAY_BASE_URL: optionalUrl,
   GATELM_GATEWAY_MODEL: z.string().min(1).max(120).default("auto"),
   GATELM_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).max(100000).default(20),

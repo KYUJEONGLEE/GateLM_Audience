@@ -209,6 +209,11 @@ body:has(.audience-chat-shell) {
   line-height: 1.55;
 }
 
+.audience-chat-turn[data-latest="true"] {
+  min-height: calc(100dvh - 218px);
+  scroll-margin-top: 132px;
+}
+
 .audience-chat-turn + .audience-chat-turn {
   margin-top: 46px;
 }
@@ -231,6 +236,67 @@ body:has(.audience-chat-shell) {
   white-space: pre-wrap;
 }
 
+.audience-chat-redaction-notice,
+.audience-chat-blocked-notice {
+  display: grid;
+  min-width: 0;
+  align-items: start;
+  border: 1px solid;
+}
+
+.audience-chat-redaction-notice {
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 12px;
+  border-color: #b8e6d7;
+  border-radius: 16px;
+  padding: 13px 14px;
+  color: #267463;
+  background: #f2fbf8;
+  font-size: 14px;
+  line-height: 1.58;
+}
+
+.audience-chat-redaction-notice > svg {
+  margin-top: 1px;
+  color: #159575;
+}
+
+.audience-chat-redaction-notice > p,
+.audience-chat-blocked-notice p {
+  margin: 0;
+}
+
+.audience-chat-blocked-notice {
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 11px;
+  margin-top: 10px;
+  border-color: #f1b4ae;
+  border-radius: 16px;
+  padding: 15px 16px;
+  color: #9c302b;
+  background: #fff7f6;
+}
+
+.audience-chat-blocked-notice > svg {
+  margin-top: 1px;
+  color: #a3322d;
+}
+
+.audience-chat-blocked-notice strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
+}
+
+.audience-chat-blocked-notice p {
+  margin-top: 4px;
+  color: #aa554e;
+  font-size: 14px;
+  line-height: 1.55;
+}
 .audience-chat-assistant-row {
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr);
@@ -316,41 +382,6 @@ body:has(.audience-chat-shell) {
   gap: 5px;
 }
 
-.audience-chat-trace {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0;
-  margin-top: 3px;
-  color: #8c93a1;
-  font-size: 11px;
-  line-height: 1.6;
-}
-
-.audience-chat-trace span {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-}
-
-.audience-chat-trace span + span::before {
-  margin: 0 7px;
-  color: #c0c4ce;
-  content: "·";
-}
-
-.audience-chat-trace span[data-tone="success"] {
-  color: #287b59;
-}
-
-.audience-chat-trace span[data-tone="warning"] {
-  color: #a36513;
-}
-
-.audience-chat-trace span[data-tone="danger"] {
-  color: #b5454e;
-}
-
 .audience-chat-repeat {
   display: inline-flex;
   min-height: 34px;
@@ -420,6 +451,17 @@ body:has(.audience-chat-shell) {
   animation-delay: 260ms;
 }
 
+.audience-chat-streaming::after {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  background: var(--chat-accent);
+  content: "";
+  vertical-align: -0.12em;
+  animation: audience-chat-cursor 850ms steps(1, end) infinite;
+}
+
 .audience-chat-composer-dock {
   position: fixed;
   z-index: 50;
@@ -454,7 +496,7 @@ body:has(.audience-chat-shell) {
 .audience-chat-composer {
   width: min(100%, 920px);
   margin: 0 auto;
-  padding: 14px 28px calc(12px + env(safe-area-inset-bottom));
+  padding: 10px 18px calc(9px + env(safe-area-inset-bottom));
 }
 
 .audience-chat-composer-status {
@@ -470,12 +512,12 @@ body:has(.audience-chat-shell) {
 .audience-chat-composer-box {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 46px;
-  align-items: end;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 8px;
   border: 1px solid #dcdfe7;
-  border-radius: 25px;
-  padding: 8px 8px 8px 18px;
+  border-radius: 22px;
+  padding: 5px 6px 5px 17px;
   background: #ffffff;
   box-shadow: 0 12px 34px rgba(42, 45, 62, 0.1);
   transition: border-color 150ms ease, box-shadow 150ms ease;
@@ -487,18 +529,19 @@ body:has(.audience-chat-shell) {
 }
 
 .audience-chat-composer textarea {
+  display: block;
   width: 100%;
-  min-height: 34px;
+  min-height: 32px;
   max-height: 132px;
   resize: none;
   overflow-y: auto;
   border: 0;
   outline: 0;
-  padding: 6px 0;
+  padding: 4px 0;
   color: #303440;
   background: transparent;
-  font-size: 15px;
-  line-height: 1.48;
+  font-size: 17px;
+  line-height: 1.4;
 }
 
 .audience-chat-composer textarea::placeholder {
@@ -519,11 +562,11 @@ body:has(.audience-chat-shell) {
 
 .audience-chat-send {
   display: grid;
-  width: 46px;
-  height: 46px;
+  width: 42px;
+  height: 42px;
   place-items: center;
   border: 0;
-  border-radius: 15px;
+  border-radius: 13px;
   padding: 0;
   color: #ffffff;
   background: var(--chat-accent);
@@ -558,6 +601,18 @@ body:has(.audience-chat-shell) {
 
 .audience-chat-spinner {
   animation: audience-chat-spin 800ms linear infinite;
+}
+
+@keyframes audience-chat-cursor {
+  0%,
+  46% {
+    opacity: 1;
+  }
+
+  47%,
+  100% {
+    opacity: 0;
+  }
 }
 
 @keyframes audience-chat-bounce {
@@ -695,41 +750,32 @@ body:has(.audience-chat-shell) {
     margin-left: -5px;
   }
 
-  .audience-chat-trace {
-    margin-top: 1px;
-    font-size: 10.5px;
-  }
-
-  .audience-chat-trace span + span::before {
-    margin: 0 5px;
-  }
-
   .audience-chat-repeat {
     min-height: 33px;
     margin-top: 10px;
   }
 
   .audience-chat-composer {
-    padding: 10px max(12px, env(safe-area-inset-right)) calc(9px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    padding: 8px max(12px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   }
 
   .audience-chat-composer-box {
-    grid-template-columns: minmax(0, 1fr) 43px;
+    grid-template-columns: minmax(0, 1fr) 42px;
     gap: 7px;
-    border-radius: 23px;
-    padding: 7px 7px 7px 16px;
+    border-radius: 22px;
+    padding: 5px 6px 5px 16px;
   }
 
   .audience-chat-composer textarea {
-    min-height: 33px;
-    padding: 5px 0;
-    font-size: 16px;
+    min-height: 32px;
+    padding: 4px 0;
+    font-size: 17px;
   }
 
   .audience-chat-send {
-    width: 43px;
-    height: 43px;
-    border-radius: 14px;
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
   }
 
   .audience-chat-help {
@@ -775,6 +821,7 @@ body:has(.audience-chat-shell) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .audience-chat-streaming::after,
   .audience-chat-typing span,
   .audience-chat-spinner {
     animation: none;

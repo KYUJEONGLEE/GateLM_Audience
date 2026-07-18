@@ -19,3 +19,34 @@ describe("audience presence", () => {
     expect((await store.getStats(nextSession.id)).activeAudienceCount).toBe(0);
   });
 });
+
+describe("audience employee numbering", () => {
+  it("keeps one stable number per browser and continues beyond 99 entrants", async () => {
+    const store = getAudienceStore();
+    const session = await store.createSession();
+    const clientIds = Array.from({ length: 125 }, (_, index) =>
+      "client-" + String(index + 1)
+    );
+
+    const numbers = await Promise.all(
+      clientIds.map((clientId) =>
+        store.getOrAssignAudienceNumber(session.id, clientId)
+      )
+    );
+
+    expect(numbers).toEqual(
+      Array.from({ length: 125 }, (_, index) => index + 1)
+    );
+    expect(
+      await store.getOrAssignAudienceNumber(session.id, "client-1")
+    ).toBe(1);
+    expect(
+      await store.getOrAssignAudienceNumber(session.id, "client-100")
+    ).toBe(100);
+
+    const nextSession = await store.createSession();
+    expect(
+      await store.getOrAssignAudienceNumber(nextSession.id, "client-1")
+    ).toBe(1);
+  });
+});

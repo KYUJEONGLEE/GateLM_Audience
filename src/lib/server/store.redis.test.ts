@@ -25,6 +25,10 @@ describeRedis("standard Redis audience store", () => {
     const session = await store.createSession();
     expect(await store.getSessionByCode(session.code)).toEqual(session);
 
+    expect(await store.getOrAssignAudienceNumber(session.id, "client-a")).toBe(1);
+    expect(await store.getOrAssignAudienceNumber(session.id, "client-a")).toBe(1);
+    expect(await store.getOrAssignAudienceNumber(session.id, "client-b")).toBe(2);
+
     const requestId = randomUUID();
     expect(await store.claimRequest(session.id, requestId)).toBe(true);
     expect(await store.claimRequest(session.id, requestId)).toBe(false);

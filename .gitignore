@@ -15,6 +15,10 @@
 /test-results/
 /output/playwright/
 /.playwright-cli/
+/.tmp/
+
+# EC2 deployment secrets
+/deploy/env.production
 
 # Local server artifacts
 *.log

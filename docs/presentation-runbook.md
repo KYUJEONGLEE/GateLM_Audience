@@ -2,9 +2,9 @@
 
 ## GateLM setup
 
-1. Create one presentation company Project and one `GateLM AI 서비스 허브` Application.
-2. Configure a deterministic Mock Provider so all 60 `[WORK_ID:...]` fixtures return their fixed provider responses. Do not generate responses in the Audience API.
-3. Issue a dedicated Project Gateway API Key. This Audience integration does not send an App Token.
+1. Create dedicated chatbot, chart analysis, and schedule sharing Projects, each with exactly one active Application.
+2. Configure the Provider and published runtime policy for each Project's active Application.
+3. Issue one Project Gateway API Key per Project and configure the three server-only environment variables. This Audience integration does not send an App Token.
 4. Publish the initial runtime config with application Rate Limit disabled and exact cache disabled.
 5. Use a Rate Limit low enough for 30 to 100 participants to reach naturally during the presentation. The default Audience setting is 20 requests per minute.
 6. Create a short-lived tenant-admin session immediately before the event for Control Plane policy publishing.

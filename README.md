@@ -10,7 +10,7 @@ This demo intentionally does not call Tenant Chat's private conversation API. Te
 
 - Next.js App Router and TypeScript serve the three-tab audience page and a QR-only presenter handoff page.
 - Browsers call only same-origin Audience API routes; no Gateway credential is shipped to a phone.
-- The server-only adapter calls GateLM's public `POST /v1/chat/completions` route with a Project API key.
+- The server-only adapter calls GateLM's public `POST /v1/chat/completions` route with the Project API key assigned to the selected tab.
 - The chatbot accepts up to 300 free-form characters, while chart and schedule tools generate short structured prompts from the visible UI state.
 - Redis stores session state, idempotency claims, request outcomes, public endpoint limits, and atomic statistics across instances.
 - Fixture mode uses deterministic local responses for development only; the presentation flow must use real mode so requests appear in the actual GateLM dashboard.
@@ -52,7 +52,7 @@ On Vercel, keep System Environment Variables enabled and omit `APP_ORIGIN`. Prev
 
 Vercel deployment requires GateLM Gateway to be reachable from the internet over HTTPS. The QR-only presenter page does not publish policies; routing, cache, safety, and Rate Limit changes are made in the actual GateLM dashboard.
 
-GateLM Gateway authentication uses `Authorization: Bearer <Project Gateway API Key>`. The Gateway resolves the Project's default active Application from that key. The Audience server also sends a unique `X-GateLM-Request-Id`, a pseudonymous `X-GateLM-End-User-Id`, and the per-service `X-GateLM-Feature-Id`; credentials are never returned to browsers or logged. Current GateLM needs only the Project API key. Set `GATELM_GATEWAY_APP_TOKEN` only when an older deployed Gateway still requires that compatibility header. Use a dedicated presentation Project with exactly one active Application so resolution is deterministic.
+GateLM Gateway authentication uses `Authorization: Bearer <Project Gateway API Key>`. The allowlisted service ID selects one of three server-only keys: chatbot, chart analysis, or schedule sharing. Each key resolves its Project's default active Application, so the actual logs and costs are separated by Project in the GateLM dashboard. The Audience server also sends a unique `X-GateLM-Request-Id`, a pseudonymous `X-GateLM-End-User-Id`, and the per-service `X-GateLM-Feature-Id`; credentials are never returned to browsers or logged. Set `GATELM_GATEWAY_APP_TOKEN` only when an older deployed Gateway still requires that compatibility header. Keep exactly one active Application in each presentation Project so resolution is deterministic.
 
 The optional server-side control endpoint remains for fixture and automated tests. A real presentation does not use it and does not require Control Plane credentials.
 
@@ -74,7 +74,7 @@ The E2E suite runs desktop and mobile Chromium projects. It verifies the three a
 
 `test:load:fixture` refuses to run in real mode. It creates 100 independent audience clients, verifies 100 successful fixture requests, activates fixture Rate Limit, verifies 100 limited requests, and checks the authoritative totals before closing the session.
 
-`test:load:audience` models the live room: by default 120 independent audience clients each stay active for 10 to 20 seconds, poll session state every two seconds, and make 1 to 2 sequential requests across the same three tools shown in the UI. Every request uses a unique id and safe prompt marker, is sent exactly once, and can cause at most one Gateway request. The script reports Gateway 429 responses separately from Audience API throttles and refuses external or real-mode targets unless the operator supplies the explicit confirmation flags shown by `--help`.
+`test:load:audience` models the live room: by default 120 independent audience clients each stay active for 10 to 20 seconds, poll session state every two seconds, and make 1 to 2 sequential requests across the same three tools shown in the UI. The simulator accepts up to 500 virtual participants, while the audience application itself has no fixed participant cap. Every request uses a unique id and safe prompt marker, is sent exactly once, and can cause at most one Gateway request. The script reports Gateway 429 responses separately from Audience API throttles and refuses external or real-mode targets unless the operator supplies the explicit confirmation flags shown by `--help`.
 
 For a deployed rehearsal, first confirm that the dedicated presentation Project uses the intended Mock Provider, create and open a fresh session, then run:
 
@@ -90,4 +90,4 @@ CI runs the TCP adapter contract against a real Redis service and the Upstash ad
 
 `test:smoke:upstash` requires the Upstash backend to be selected. It verifies the live REST database operations used by the store with uniquely prefixed temporary keys and deletes every probe key before exiting. It never prints the REST endpoint or token.
 
-`test:smoke:real` refuses to run unless both the local environment and target server report real mode. It requires configured Gateway and Redis groups, creates and opens a disposable session, then verifies four real Gateway outcomes: a unique Cache MISS, an identical provider-free Cache HIT, synthetic email/phone redaction, and synthetic credential blocking before the Provider call. It checks the authoritative audience counters and always closes the session. It does not change GateLM Rate Limit policy.
+`test:smoke:real` refuses to run unless both the local environment and target server report real mode. It requires configured Gateway and Redis groups, creates and opens a disposable session, then calls all three presentation Projects. It also verifies a unique Cache MISS, an identical provider-free Cache HIT, synthetic email/phone redaction, and synthetic credential blocking before the Provider call. It checks the authoritative audience counters and always closes the session. It does not change GateLM Rate Limit policy.

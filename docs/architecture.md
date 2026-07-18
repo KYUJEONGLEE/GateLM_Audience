@@ -26,11 +26,11 @@ The existing `LLMOps-Gateway` repository is a read-only contract reference. No s
 
 The server keeps an allowlisted fixture boundary, while the audience UI exposes one example-free input with no service selector. The browser sends a server-selected allowlisted `serviceId` and `fixtureId`, a free-form prompt of 2 to 300 characters, the session code, and an idempotency UUID. The server validates the hidden experience/fixture pair and performs one outbound Gateway fetch. The server adds:
 
-- `Authorization: Bearer <Gateway API Key>`
+- `Authorization: Bearer <allowlisted service's Project Gateway API Key>`
 - `X-GateLM-End-User-Id: <random audience client ID>`
 - `X-GateLM-Feature-Id: <service ID>`
 
-No App Token is sent. The Project Gateway API Key resolves the default active Application, so the presentation Project should contain exactly one active Application.
+No App Token is sent. The chatbot, chart analysis, and schedule sharing service IDs select three separate server-only Project Gateway API Keys. Each key resolves its Project's default active Application, so each presentation Project should contain exactly one active Application.
 
 The request body is text-only and non-streaming. It does not bypass cache; the active GateLM runtime policy decides exact-cache lookup and storage. The server also asks GateLM for response metadata so the audience can see category, difficulty, model reference, cache status, masking action, Provider-call status, cost, and latency. The allowlist retains six feature IDs, while the live UI uses one hidden default feature:
 

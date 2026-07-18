@@ -12,7 +12,8 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
-  Sparkles
+  Sparkles,
+  TriangleAlert
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -29,11 +30,15 @@ import {
 } from "@/lib/shared/experiences";
 import type {
   AudienceRequestResult,
-  AudienceSessionView,
-  GateLMTrace
+  AudienceSessionView
 } from "@/lib/shared/types";
 
 const DEFAULT_EXPERIENCE = AUDIENCE_EXPERIENCES[0]!;
+const REDACTION_NOTICE_MESSAGE =
+  "개인정보 보호를 위해 일부 정보를 마스킹한 뒤 AI 모델에 전달했습니다.";
+const BLOCKED_NOTICE_TITLE = "요청을 처리할 수 없습니다.";
+const BLOCKED_NOTICE_MESSAGE =
+  "안전 정책에 따라 이 요청은 차단되었습니다.";
 
 type ApiError = { code: string; message: string; source?: string };
 type ChatTurn = {
@@ -41,15 +46,10 @@ type ChatTurn = {
   experienceId: AudienceExperience["id"];
   prompt: string;
   status: "pending" | "complete" | "error";
+  streamedContent?: string;
   result?: AudienceRequestResult;
   error?: ApiError;
 };
-type TraceDetail = {
-  key: string;
-  label: string;
-  tone: "default" | "success" | "danger" | "warning";
-};
-
 type ScheduleStatus = "completed" | "in-progress" | "planned";
 type ScheduleStatusMap = Record<string, ScheduleStatus>;
 
@@ -97,7 +97,7 @@ export function AudienceExperienceClient({
   const [submitting, setSubmitting] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
-  const transcriptEndRef = useRef<HTMLDivElement>(null);
+  const latestTurnRef = useRef<HTMLElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const activeExperience =
@@ -109,7 +109,6 @@ export function AudienceExperienceClient({
   );
   const latestActiveTurn = activeTurns.at(-1);
   const activeTurnCount = activeTurns.length;
-  const latestActiveTurnStatus = latestActiveTurn?.status;
   const isChatExperience = activeExperience.id === "customer-reply";
 
   const refreshSession = useCallback(async () => {
@@ -141,19 +140,17 @@ export function AudienceExperienceClient({
 
   useEffect(() => {
     if (!isChatExperience || activeTurnCount === 0) return;
-    const reducedMotion = window.matchMedia(
-      "(prefers-reduced-motion: reduce)"
-    ).matches;
-    transcriptEndRef.current?.scrollIntoView({
-      behavior: reducedMotion ? "auto" : "smooth",
-      block: "end"
+    const animationFrame = window.requestAnimationFrame(() => {
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      latestTurnRef.current?.scrollIntoView({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "start"
+      });
     });
-  }, [
-    activeExperienceId,
-    activeTurnCount,
-    isChatExperience,
-    latestActiveTurnStatus
-  ]);
+    return () => window.cancelAnimationFrame(animationFrame);
+  }, [activeExperienceId, activeTurnCount, isChatExperience]);
 
   const isClosed = session.operationalState === "CLOSED";
   const requestAvailable = clientReady && !submitting && !isClosed;
@@ -176,9 +173,10 @@ export function AudienceExperienceClient({
     }
 
     const turnId = crypto.randomUUID();
+    const shouldStream = experience.id === "customer-reply";
     setSubmitting(true);
     setCopiedTurnId(null);
-    if (experience.id === "customer-reply") {
+    if (shouldStream) {
       setChatDraft("");
       if (textareaRef.current) textareaRef.current.style.height = "auto";
     }
@@ -195,7 +193,12 @@ export function AudienceExperienceClient({
     try {
       const response = await fetch("/api/audience/requests", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          Accept: shouldStream
+            ? "text/event-stream"
+            : "application/json",
+          "Content-Type": "application/json"
+        },
         body: JSON.stringify({
           clientRequestId: crypto.randomUUID(),
           fixtureId: experience.fixtureId,
@@ -204,16 +207,37 @@ export function AudienceExperienceClient({
           serviceId: experience.id
         })
       });
-      const payload = (await response.json()) as {
-        result?: AudienceRequestResult;
-        error?: ApiError;
-      };
+      const isEventStream = response.headers
+        .get("content-type")
+        ?.toLowerCase()
+        .includes("text/event-stream");
+      const payload =
+        shouldStream && isEventStream
+          ? await readAudienceEventStream(response, (content) => {
+              setTurns((current) =>
+                current.map((turn) =>
+                  turn.id === turnId
+                    ? {
+                        ...turn,
+                        streamedContent:
+                          (turn.streamedContent ?? "") + content
+                      }
+                    : turn
+                )
+              );
+            })
+          : ((await response.json()) as AudienceRequestPayload);
 
       if (payload.result) {
         setTurns((current) =>
           current.map((turn) =>
             turn.id === turnId
-              ? { ...turn, status: "complete", result: payload.result }
+              ? {
+                  ...turn,
+                  status: "complete",
+                  streamedContent: undefined,
+                  result: payload.result
+                }
               : turn
           )
         );
@@ -224,7 +248,14 @@ export function AudienceExperienceClient({
         };
         setTurns((current) =>
           current.map((turn) =>
-            turn.id === turnId ? { ...turn, status: "error", error } : turn
+            turn.id === turnId
+              ? {
+                  ...turn,
+                  status: "error",
+                  streamedContent: undefined,
+                  error
+                }
+              : turn
           )
         );
       }
@@ -235,6 +266,7 @@ export function AudienceExperienceClient({
             ? {
                 ...turn,
                 status: "error",
+                streamedContent: undefined,
                 error: {
                   code: "network_error",
                   message: "GateLM 데모 서비스에 연결할 수 없습니다."
@@ -246,7 +278,7 @@ export function AudienceExperienceClient({
     } finally {
       setSubmitting(false);
       void refreshSession();
-      if (experience.id === "customer-reply") {
+      if (shouldStream) {
         window.requestAnimationFrame(() => {
           if (window.matchMedia("(pointer: fine)").matches) {
             textareaRef.current?.focus();
@@ -407,12 +439,27 @@ export function AudienceExperienceClient({
             ) : (
               <div className="audience-chat-turns">
                 {activeTurns.map((turn) => (
-                  <article className="audience-chat-turn" key={turn.id}>
+                  <article
+                    className="audience-chat-turn"
+                    data-latest={
+                      turn.id === latestActiveTurn?.id ? "true" : undefined
+                    }
+                    key={turn.id}
+                    ref={
+                      turn.id === latestActiveTurn?.id
+                        ? latestTurnRef
+                        : undefined
+                    }
+                  >
                     <div className="audience-chat-user-row">
                       <p className="audience-chat-user-bubble">
                         {turn.prompt}
                       </p>
                     </div>
+
+                    {turn.result &&
+                      getAudienceSafetyPresentation(turn.result)?.kind ===
+                        "redacted" && <RedactionNotice />}
 
                     <div className="audience-chat-assistant-row">
                       <span
@@ -426,7 +473,16 @@ export function AudienceExperienceClient({
                           GateLM
                         </strong>
                         {turn.status === "pending" ? (
-                          <TypingIndicator />
+                          turn.streamedContent ? (
+                            <p
+                              aria-live="polite"
+                              className="audience-chat-response-content audience-chat-streaming"
+                            >
+                              {turn.streamedContent}
+                            </p>
+                          ) : (
+                            <TypingIndicator />
+                          )
                         ) : turn.result ? (
                           <AssistantResponse
                             copied={copiedTurnId === turn.id}
@@ -454,7 +510,7 @@ export function AudienceExperienceClient({
                 ))}
               </div>
             )}
-            <div ref={transcriptEndRef} />
+
           </>
         ) : activeExperience.id === "meeting-summary" ? (
           <>
@@ -1146,6 +1202,41 @@ function ClosedStatus() {
   );
 }
 
+function RedactionNotice() {
+  return (
+    <div
+      aria-live="polite"
+      className="audience-chat-redaction-notice"
+      role="status"
+    >
+      <ShieldCheck aria-hidden="true" size={20} />
+      <p>{REDACTION_NOTICE_MESSAGE}</p>
+    </div>
+  );
+}
+
+export function getAudienceSafetyPresentation(
+  result: Pick<AudienceRequestResult, "outcome" | "trace">
+) {
+  if (
+    result.outcome === "blocked" ||
+    result.trace.maskingAction === "blocked"
+  ) {
+    return {
+      kind: "blocked" as const,
+      title: BLOCKED_NOTICE_TITLE,
+      message: BLOCKED_NOTICE_MESSAGE
+    };
+  }
+  if (result.trace.maskingAction === "redacted") {
+    return {
+      kind: "redacted" as const,
+      message: REDACTION_NOTICE_MESSAGE
+    };
+  }
+  return null;
+}
+
 function AssistantResponse({
   copied,
   disabled,
@@ -1160,7 +1251,23 @@ function AssistantResponse({
   result: AudienceRequestResult;
 }) {
   const content = result.content ?? "요청을 완료하지 못했습니다.";
-  const details = getTraceDetails(result);
+  const showModel = shouldShowResponseModel(result.trace.cacheStatus);
+  const safetyPresentation = getAudienceSafetyPresentation(result);
+
+  if (safetyPresentation?.kind === "blocked") {
+    return (
+      <div
+        className="audience-chat-blocked-notice"
+        role="alert"
+      >
+        <TriangleAlert aria-hidden="true" size={22} />
+        <div>
+          <strong>{safetyPresentation.title}</strong>
+          <p>{safetyPresentation.message}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="audience-chat-response" data-outcome={result.outcome}>
@@ -1176,23 +1283,15 @@ function AssistantResponse({
         >
           {copied ? <Check size={15} /> : <Copy size={15} />}
         </button>
-        <span className="audience-chat-model">
-          <Sparkles size={15} /> {formatModel(result.trace.modelRef)}로
-          생성됨
-        </span>
-        <span aria-hidden="true">·</span>
+        {showModel && (
+          <>
+            <span className="audience-chat-model">
+              <Sparkles size={15} /> {formatModel(result.trace.modelRef)}로 생성됨
+            </span>
+            <span aria-hidden="true">·</span>
+          </>
+        )}
         <span>{formatLatency(result.latencyMs)}</span>
-      </div>
-
-      <div
-        aria-label="GateLM 처리 정보"
-        className="audience-chat-trace"
-      >
-        {details.map((detail) => (
-          <span data-tone={detail.tone} key={detail.key}>
-            {detail.label}
-          </span>
-        ))}
       </div>
 
       {result.trace.cacheStatus === "miss" &&
@@ -1215,49 +1314,6 @@ function AssistantResponse({
       )}
     </div>
   );
-}
-
-function getTraceDetails(result: AudienceRequestResult): TraceDetail[] {
-  const details: TraceDetail[] = [
-    {
-      key: "http",
-      label: "HTTP " + result.status,
-      tone:
-        result.outcome === "success"
-          ? "default"
-          : result.outcome === "limited"
-            ? "warning"
-            : "danger"
-    }
-  ];
-
-  if (result.trace.category || result.trace.difficulty) {
-    details.push({
-      key: "routing",
-      label: formatRouting(result.trace),
-      tone: "default"
-    });
-  }
-  if (result.trace.cacheStatus !== "unknown") {
-    details.push({
-      key: "cache",
-      label: formatCache(result.trace.cacheStatus),
-      tone:
-        result.trace.cacheStatus === "hit" ? "success" : "default"
-    });
-  }
-  if (result.trace.maskingAction !== "unknown") {
-    details.push({
-      key: "masking",
-      label: formatMasking(result.trace.maskingAction),
-      tone:
-        result.trace.maskingAction === "blocked"
-          ? "danger"
-          : "default"
-    });
-  }
-
-  return details;
 }
 
 function buildClientSchedulePrompt(statuses: ScheduleStatusMap) {
@@ -1312,43 +1368,107 @@ function formatLatency(milliseconds: number) {
   );
 }
 
-function formatRouting(trace: GateLMTrace) {
-  const categoryLabels: Record<string, string> = {
-    general: "일반",
-    code: "코드",
-    translation: "번역",
-    summarization: "요약",
-    reasoning: "추론"
-  };
-  const difficultyLabels: Record<string, string> = {
-    simple: "간단",
-    complex: "복잡"
-  };
-  const category = trace.category
-    ? categoryLabels[trace.category] ?? trace.category
-    : "자동";
-  const difficulty = trace.difficulty
-    ? difficultyLabels[trace.difficulty] ?? trace.difficulty
-    : "분류";
-  return category + " · " + difficulty;
-}
-
-function formatModel(modelRef: string | null) {
+export function formatModel(modelRef: string | null) {
   if (!modelRef) return "자동 선택 모델";
+  const modelName = modelRef.match(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:(.+)$/i
+  )?.[1]?.trim();
+  if (modelName) return modelName;
   if (modelRef === "low-cost") return "비용 최적화 모델";
   if (modelRef === "high-quality") return "고성능 모델";
   return modelRef;
 }
 
-function formatCache(status: GateLMTrace["cacheStatus"]) {
-  if (status === "hit") return "Cache HIT";
-  if (status === "miss") return "Cache MISS";
-  if (status === "bypass") return "Cache 우회";
-  return "Cache 오류";
+export function shouldShowResponseModel(
+  cacheStatus: AudienceRequestResult["trace"]["cacheStatus"]
+) {
+  return cacheStatus !== "hit";
 }
 
-function formatMasking(action: GateLMTrace["maskingAction"]) {
-  if (action === "blocked") return "민감정보 차단";
-  if (action === "redacted") return "민감정보 마스킹";
-  return "민감정보 없음";
+type AudienceRequestPayload = {
+  result?: AudienceRequestResult;
+  error?: ApiError;
+};
+
+export async function readAudienceEventStream(
+  response: Response,
+  onDelta: (content: string) => void
+): Promise<AudienceRequestPayload> {
+  if (!response.body) {
+    return {
+      error: {
+        code: "stream_unavailable",
+        message: "응답 스트림을 열 수 없습니다."
+      }
+    };
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let completion: AudienceRequestPayload | null = null;
+
+  const processBlock = (block: string) => {
+    const lines = block.split("\n");
+    const event = lines
+      .find((line) => line.startsWith("event:"))
+      ?.slice(6)
+      .trim();
+    const data = lines
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join("\n");
+    if (!event || !data) return;
+
+    let payload: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(data) as unknown;
+      if (typeof parsed !== "object" || parsed === null) return;
+      payload = parsed as Record<string, unknown>;
+    } catch {
+      return;
+    }
+
+    if (event === "delta" && typeof payload.content === "string") {
+      onDelta(payload.content);
+      return;
+    }
+    if (event === "complete" && payload.result) {
+      completion = {
+        result: payload.result as AudienceRequestResult
+      };
+      return;
+    }
+    if (event === "error" && payload.error) {
+      completion = { error: payload.error as ApiError };
+    }
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer = (buffer + decoder.decode(value, { stream: true })).replaceAll(
+        "\r\n",
+        "\n"
+      );
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        processBlock(buffer.slice(0, boundary));
+        buffer = buffer.slice(boundary + 2);
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+    buffer = (buffer + decoder.decode()).replaceAll("\r\n", "\n");
+    if (buffer.trim()) processBlock(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+
+  return completion ?? {
+    error: {
+      code: "stream_incomplete",
+      message: "응답 스트림이 완료되기 전에 종료되었습니다."
+    }
+  };
 }

@@ -3,6 +3,11 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 
 import { getServerEnv } from "@/lib/server/env";
+import { getGatewayProjectApiKey } from "@/lib/server/gateway-project-key";
+import {
+  executeRealGatewayStream,
+  type GatewayStreamEvent
+} from "@/lib/server/interactive-gateway-stream";
 import { getAudienceExperience } from "@/lib/shared/experiences";
 import type {
   AudienceFixture,
@@ -26,14 +31,28 @@ export type GatewayExecution = {
   trace: GateLMTrace;
 };
 
+export type GatewayEndUserIdentity = {
+  dashboardId: string;
+  transportId: string;
+};
+
+export type GatewayEndUser = string | GatewayEndUserIdentity;
 export interface GatewayAdapter {
   execute(
     service: AudienceService,
     fixture: AudienceFixture,
     prompt: string,
-    endUserId: string,
+    endUser: GatewayEndUser,
     fixtureRateLimitActive: boolean
   ): Promise<GatewayExecution>;
+  stream?(
+    service: AudienceService,
+    fixture: AudienceFixture,
+    prompt: string,
+    endUser: GatewayEndUser,
+    fixtureRateLimitActive: boolean,
+    signal?: AbortSignal
+  ): AsyncIterable<GatewayStreamEvent>;
 }
 
 class FixtureGatewayAdapter implements GatewayAdapter {
@@ -43,7 +62,7 @@ class FixtureGatewayAdapter implements GatewayAdapter {
     service: AudienceService,
     _fixture: AudienceFixture,
     prompt: string,
-    _endUserId: string,
+    _endUser: GatewayEndUser,
     fixtureRateLimitActive: boolean
   ): Promise<GatewayExecution> {
     const startedAt = performance.now();
@@ -100,6 +119,41 @@ class FixtureGatewayAdapter implements GatewayAdapter {
       trace: fixtureTrace(routing, "miss", "none", true, "0.00042")
     };
   }
+
+  async *stream(
+    service: AudienceService,
+    fixture: AudienceFixture,
+    prompt: string,
+    endUser: GatewayEndUser,
+    fixtureRateLimitActive: boolean,
+    signal?: AbortSignal
+  ): AsyncGenerator<GatewayStreamEvent> {
+    const execution = await this.execute(
+      service,
+      fixture,
+      prompt,
+      endUser,
+      fixtureRateLimitActive
+    );
+
+    if (execution.outcome === "success" && execution.content) {
+      const characters = Array.from(execution.content);
+      for (let index = 0; index < characters.length; index += 6) {
+        if (signal?.aborted) return;
+        yield {
+          type: "delta",
+          content: characters.slice(index, index + 6).join("")
+        };
+        if (execution.trace.cacheStatus !== "hit") {
+          await delay(14);
+        }
+      }
+    }
+
+    if (!signal?.aborted) {
+      yield { type: "complete", execution };
+    }
+  }
 }
 
 class RealGatewayAdapter implements GatewayAdapter {
@@ -107,8 +161,9 @@ class RealGatewayAdapter implements GatewayAdapter {
     service: AudienceService,
     fixture: AudienceFixture,
     prompt: string,
-    endUserId: string
+    endUser: GatewayEndUser
   ): Promise<GatewayExecution> {
+    const identity = normalizeGatewayEndUser(endUser);
     const env = getServerEnv();
     const endpoint = new URL(
       "/v1/chat/completions",
@@ -118,9 +173,9 @@ class RealGatewayAdapter implements GatewayAdapter {
     const experience = getAudienceExperience(service.id);
     const outgoingRequestId = `request_audience_${randomUUID().replaceAll("-", "")}`;
     const headers: Record<string, string> = {
-      Authorization: `Bearer ${env.GATELM_GATEWAY_API_KEY!}`,
+      Authorization: `Bearer ${getGatewayProjectApiKey(service.id, env)}`,
       "Content-Type": "application/json",
-      "X-GateLM-End-User-Id": endUserId,
+      "X-GateLM-End-User-Id": identity.transportId,
       "X-GateLM-Feature-Id": service.id,
       "X-GateLM-Request-Id": outgoingRequestId
     };
@@ -150,10 +205,10 @@ class RealGatewayAdapter implements GatewayAdapter {
             { role: "user", content: prompt }
           ],
           temperature: 0.2,
-          max_tokens: 420,
+          max_tokens: 2048,
           stream: false,
           metadata: {
-            endUserId,
+            endUserId: identity.dashboardId,
             audienceFixtureId: fixture.id,
             audienceExperience: service.id
           }
@@ -205,8 +260,42 @@ class RealGatewayAdapter implements GatewayAdapter {
       return failedExecution(0, null, startedAt, unknownTrace());
     }
   }
+
+  stream(
+    service: AudienceService,
+    fixture: AudienceFixture,
+    prompt: string,
+    endUser: GatewayEndUser,
+    _fixtureRateLimitActive: boolean,
+    signal?: AbortSignal
+  ): AsyncIterable<GatewayStreamEvent> {
+    const identity = normalizeGatewayEndUser(endUser);
+    return executeRealGatewayStream(
+      service,
+      fixture,
+      prompt,
+      identity,
+      signal
+    );
+  }
 }
 
+function normalizeGatewayEndUser(
+  endUser: GatewayEndUser
+): GatewayEndUserIdentity {
+  const identity =
+    typeof endUser === "string"
+      ? { dashboardId: endUser, transportId: endUser }
+      : endUser;
+
+  if (!identity.dashboardId.trim() || identity.dashboardId.length > 160) {
+    throw new Error("Gateway dashboard end-user ID is invalid.");
+  }
+  if (!/^[\x21-\x7E]{1,160}$/.test(identity.transportId)) {
+    throw new Error("Gateway transport end-user ID must be printable ASCII.");
+  }
+  return identity;
+}
 let adapter: GatewayAdapter | undefined;
 
 export function getGatewayAdapter(): GatewayAdapter {

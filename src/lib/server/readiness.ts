@@ -6,7 +6,9 @@ import type { DeploymentReadiness, ReadinessGroup } from "@/lib/shared/readiness
 export function getDeploymentReadiness(): DeploymentReadiness {
   const gateway = group("gateway", [
     isSecureUrl(process.env.GATELM_GATEWAY_BASE_URL),
-    isConfigured(process.env.GATELM_GATEWAY_API_KEY)
+    isConfigured(process.env.GATELM_GATEWAY_API_KEY),
+    isConfigured(process.env.GATELM_CHART_GATEWAY_API_KEY),
+    isConfigured(process.env.GATELM_SCHEDULE_GATEWAY_API_KEY)
   ]);
   const sharedState =
     process.env.REDIS_BACKEND === "upstash"

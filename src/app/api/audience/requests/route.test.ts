@@ -53,7 +53,10 @@ describe("audience request route", () => {
       expect.objectContaining({ id: "customer-reply" }),
       expect.objectContaining({ id: "customer-reply-01", workId: "CUSTOMER_REPLY_001" }),
       defaultPrompt,
-      clientId,
+      {
+        dashboardId: "사원01",
+        transportId: clientId
+      },
       false
     );
     expect(stats.totals).toMatchObject({
@@ -97,6 +100,51 @@ describe("audience request route", () => {
     });
   });
 
+  it("streams Gateway deltas and records the final result once", async () => {
+    const execute = vi.fn<GatewayAdapter["execute"]>();
+    const stream: NonNullable<GatewayAdapter["stream"]> = async function* () {
+      yield { type: "delta", content: "GateLM " };
+      yield { type: "delta", content: "stream" };
+      yield {
+        type: "complete",
+        execution: {
+          status: 200,
+          outcome: "success",
+          content: "GateLM stream",
+          gatewayRequestId: "request-stream-1",
+          latencyMs: 18,
+          trace: successTrace
+        }
+      };
+    };
+    setGatewayAdapterForTests({ execute, stream });
+    const store = getAudienceStore();
+    const session = await store.createSession();
+    await store.updateSession(session.id, { access: "OPEN" });
+
+    const response = await POST(
+      requestFor(session.code, clientRequestId, "customer-reply-01", true)
+    );
+    const body = await response.text();
+    const stats = await store.getStats(session.id);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain(
+      "text/event-stream"
+    );
+    expect(body).toContain('event: delta\ndata: {"content":"GateLM "}');
+    expect(body).toContain('event: delta\ndata: {"content":"stream"}');
+    expect(body).toContain("event: complete");
+    expect(body).toContain('"gatewayRequestId":"request-stream-1"');
+    expect(execute).not.toHaveBeenCalled();
+    expect(stats.totals).toMatchObject({
+      total: 1,
+      success: 1,
+      cacheMiss: 1,
+      providerCalled: 1
+    });
+  });
+
   it("does not call Gateway when the session is closed", async () => {
     const execute = vi.fn<GatewayAdapter["execute"]>();
     setGatewayAdapterForTests({ execute });
@@ -124,15 +172,19 @@ describe("audience request route", () => {
 function requestFor(
   sessionCode: string,
   requestId: string,
-  fixtureId = "customer-reply-01"
+  fixtureId = "customer-reply-01",
+  stream = false
 ) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Cookie: `${AUDIENCE_COOKIE_NAME}=${clientId}`,
+    Origin: "http://localhost:3100"
+  };
+  if (stream) headers.Accept = "text/event-stream";
+
   return new NextRequest("http://localhost:3100/api/audience/requests", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Cookie: `${AUDIENCE_COOKIE_NAME}=${clientId}`,
-      Origin: "http://localhost:3100"
-    },
+    headers,
     body: JSON.stringify({
       clientRequestId: requestId,
       fixtureId,

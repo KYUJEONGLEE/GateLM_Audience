@@ -89,6 +89,22 @@ try {
     throw new Error("Synthetic credential was not blocked before the Provider call.");
   }
 
+  const chart = await audienceRequest(
+    audienceCookie,
+    "Analyze monthly new-customer counts: Jan 118, Feb 132, Mar 127, Apr 151, May 166, Jun 179.",
+    "meeting-summary",
+    "meeting-summary-01"
+  );
+  assertGatewayResult(chart, 200, "chart Project request");
+
+  const schedule = await audienceRequest(
+    audienceCookie,
+    "Draft a client-facing update: design complete, QA in progress, launch scheduled.",
+    "email-translation",
+    "email-translation-01"
+  );
+  assertGatewayResult(schedule, 200, "schedule Project request");
+
   const stats = await api(
     `/api/presenter/stats?sessionId=${encodeURIComponent(session.id)}`,
     { headers: { Cookie: presenterCookie } }
@@ -96,8 +112,8 @@ try {
   assertStatus(stats.response, 200, "stats read");
   const totals = stats.body.stats.totals;
   if (
-    totals.total !== 4 ||
-    totals.success !== 3 ||
+    totals.total !== 6 ||
+    totals.success !== 5 ||
     totals.blocked !== 1 ||
     totals.limited !== 0 ||
     totals.failed !== 0 ||
@@ -114,6 +130,8 @@ try {
       cacheHit: hit.body.result.gatewayRequestId,
       redacted: redacted.body.result.gatewayRequestId,
       blocked: blocked.body.result.gatewayRequestId,
+      chart: chart.body.result.gatewayRequestId,
+      schedule: schedule.body.result.gatewayRequestId,
       verified: true
     })}\n`
   );
@@ -123,7 +141,12 @@ try {
   }
 }
 
-async function audienceRequest(audienceCookie, prompt) {
+async function audienceRequest(
+  audienceCookie,
+  prompt,
+  serviceId = "customer-reply",
+  fixtureId = "customer-reply-01"
+) {
   return api("/api/audience/requests", {
     method: "POST",
     headers: {
@@ -132,10 +155,10 @@ async function audienceRequest(audienceCookie, prompt) {
     },
     body: JSON.stringify({
       clientRequestId: randomUUID(),
-      fixtureId: "customer-reply-01",
+      fixtureId,
       prompt,
       sessionCode: session.code,
-      serviceId: "customer-reply"
+      serviceId
     })
   });
 }

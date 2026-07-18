@@ -42,6 +42,9 @@ export async function GET(
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );
   const clientId = ensureAudienceClientCookie(request, response);
-  await store.touchAudiencePresence(session.id, clientId);
+  await Promise.all([
+    store.getOrAssignAudienceNumber(session.id, clientId),
+    store.touchAudiencePresence(session.id, clientId)
+  ]);
   return response;
 }

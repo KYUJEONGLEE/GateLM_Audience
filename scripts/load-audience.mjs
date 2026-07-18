@@ -7,9 +7,9 @@ const SERVICE_IDS = [
   "meeting-summary",
   "email-translation"
 ];
-const MAX_PARTICIPANTS = 120;
+const MAX_PARTICIPANTS = 500;
 const MAX_REQUESTS_PER_PARTICIPANT = 3;
-const HARD_MAX_GATEWAY_REQUESTS = 360;
+const HARD_MAX_GATEWAY_REQUESTS = 1_500;
 const REQUEST_TIMEOUT_MS = 25_000;
 
 await main().catch((error) => {
@@ -558,19 +558,20 @@ Usage:
   npm run test:load:audience -- --session G4EFL2
 
 Defaults model 120 audience members making 1-2 sequential requests each over 10-20 seconds.
+The 500-person ceiling protects this load simulator only; the audience application has no participant cap.
 The script also reproduces the UI's two-second session polling. Request POSTs are never retried.
 
 Options:
   --origin URL                  Audience deployment (default http://127.0.0.1:3100)
   --session CODE               Existing OPEN audience session code
-  --participants N             Virtual audience members, max 120 (default 120)
+  --participants N             Virtual audience members, max 500 (default 120)
   --min-duration N             Minimum participant duration in seconds (default 10)
   --max-duration N             Maximum participant duration in seconds (default 20)
   --min-requests N             Minimum requests per participant (default 1)
   --max-requests N             Maximum requests per participant, max 3 (default 2)
   --poll-interval N            Session polling interval in seconds (default 2)
   --start-delay N              Delay after joins before traffic starts (default 5)
-  --max-gateway-requests N     Hard plan cap, max 360 (default 240)
+  --max-gateway-requests N     Hard plan cap, max 1500 (default 240)
   --seed N                     Deterministic schedule seed (default 20260714)
   --confirm-host HOST          Required exact host for non-local targets
   --allow-real-gateway         Required when the target reports real runtime mode

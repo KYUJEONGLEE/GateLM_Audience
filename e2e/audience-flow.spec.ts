@@ -144,15 +144,17 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   const processButton = audience.getByRole("button", { name: "요청 보내기" });
   await expect(processButton).toBeEnabled();
   await processButton.click();
-  await expect(audience.getByText("HTTP 200")).toBeVisible();
-  await expect(audience.getByText("Cache MISS", { exact: true })).toBeVisible();
+  await expect(audience.getByText("비용 최적화 모델로 생성됨")).toBeVisible();
+  await expect(audience.getByText("HTTP 200")).toHaveCount(0);
+  await expect(audience.getByText("Cache MISS", { exact: true })).toHaveCount(0);
+  await expect(audience.getByText("민감정보 없음")).toHaveCount(0);
   await expect(audience.getByText(prompt, { exact: true })).toBeVisible();
   expect(audienceRequestCount).toBe(1);
   expect(requestedPrompts).toEqual([prompt]);
   expect(requestedServiceIds).toEqual(["customer-reply"]);
 
   await audience.getByRole("button", { name: "같은 요청 다시 보내기" }).click();
-  await expect(audience.getByText("Cache HIT", { exact: true })).toBeVisible();
+  await expect(audience.getByText("Cache HIT", { exact: true })).toHaveCount(0);
   await expect(audience.getByText("외부 모델 호출 없이 저장된 응답을 반환했습니다.")).toBeVisible();
   expect(audienceRequestCount).toBe(2);
   expect(requestedPrompts).toEqual([prompt, prompt]);

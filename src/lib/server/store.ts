@@ -20,7 +20,16 @@ const REQUEST_CLAIM_SECONDS = 10 * 60;
 const REQUEST_RESULT_SECONDS = 60 * 60;
 const AUDIENCE_ACTIVE_WINDOW_MS = 15_000;
 const AUDIENCE_PRESENCE_SECONDS = 60;
+const AUDIENCE_ASSIGNMENT_SECONDS = 12 * 60 * 60;
 const CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const ASSIGN_AUDIENCE_NUMBER_SCRIPT = `
+  local existing = redis.call('GET', KEYS[1])
+  if existing then return tonumber(existing) end
+  local sequence = redis.call('INCR', KEYS[2])
+  redis.call('SET', KEYS[1], tostring(sequence), 'EX', ARGV[1])
+  redis.call('EXPIRE', KEYS[2], ARGV[1])
+  return sequence
+`;
 const FIXED_WINDOW_SCRIPT = `
   local count = redis.call('INCR', KEYS[1])
   if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
@@ -51,6 +60,7 @@ export interface AudienceStore {
   getRequestResult(sessionId: string, requestId: string): Promise<AudienceRequestResult | null>;
   recordRequestResult(sessionId: string, result: AudienceRequestResult): Promise<void>;
   touchAudiencePresence(sessionId: string, clientId: string, seenAtMs?: number): Promise<void>;
+  getOrAssignAudienceNumber(sessionId: string, clientId: string): Promise<number>;
   getStats(sessionId: string): Promise<StatsSnapshot>;
   consumeFixedWindow(
     bucket: string,
@@ -138,6 +148,19 @@ class MemoryAudienceStore implements AudienceStore {
     this.state.presence.set(sessionId, presence);
   }
 
+  async getOrAssignAudienceNumber(sessionId: string, clientId: string) {
+    const assignments =
+      this.state.audienceNumbers.get(sessionId) ?? new Map<string, number>();
+    const existing = assignments.get(clientId);
+    if (existing !== undefined) return existing;
+
+    const sequence = (this.state.audienceSequences.get(sessionId) ?? 0) + 1;
+    assignments.set(clientId, sequence);
+    this.state.audienceNumbers.set(sessionId, assignments);
+    this.state.audienceSequences.set(sessionId, sequence);
+    return sequence;
+  }
+
   async getStats(sessionId: string) {
     const snapshot = structuredClone(this.state.stats.get(sessionId) ?? emptyStatsSnapshot());
     snapshot.activeAudienceCount = countActiveMemoryAudience(
@@ -191,6 +214,11 @@ interface AudienceRedisBackend {
     ttlSeconds: number
   ): Promise<void>;
   countPresence(key: string, activeAfterMs: number): Promise<number>;
+  getOrAssignAudienceNumber(
+    assignmentKey: string,
+    counterKey: string,
+    ttlSeconds: number
+  ): Promise<number>;
   consumeFixedWindow(key: string, windowSeconds: number): Promise<[number, number]>;
   close(): Promise<void>;
 }
@@ -295,6 +323,14 @@ export class RedisAudienceStore implements AudienceStore {
       clientId,
       seenAtMs,
       AUDIENCE_PRESENCE_SECONDS
+    );
+  }
+
+  async getOrAssignAudienceNumber(sessionId: string, clientId: string) {
+    return this.redis.getOrAssignAudienceNumber(
+      audienceNumberKey(sessionId, clientId),
+      audienceNumberCounterKey(sessionId),
+      AUDIENCE_ASSIGNMENT_SECONDS
     );
   }
 
@@ -410,6 +446,21 @@ class TcpRedisBackend implements AudienceRedisBackend {
     return Number(result[1] ?? 0);
   }
 
+  async getOrAssignAudienceNumber(
+    assignmentKey: string,
+    counterKey: string,
+    ttlSeconds: number
+  ) {
+    const response = await (await this.getRedis()).eval(
+      ASSIGN_AUDIENCE_NUMBER_SCRIPT,
+      {
+        keys: [assignmentKey, counterKey],
+        arguments: [String(ttlSeconds)]
+      }
+    );
+    return parseAudienceNumber(response);
+  }
+
   async consumeFixedWindow(key: string, windowSeconds: number) {
     const response = await (await this.getRedis()).eval(FIXED_WINDOW_SCRIPT, {
       keys: [key],
@@ -515,6 +566,19 @@ class UpstashRedisBackend implements AudienceRedisBackend {
     return Number(result[1] ?? 0);
   }
 
+  async getOrAssignAudienceNumber(
+    assignmentKey: string,
+    counterKey: string,
+    ttlSeconds: number
+  ) {
+    const response = await this.redis.eval<[number], number>(
+      ASSIGN_AUDIENCE_NUMBER_SCRIPT,
+      [assignmentKey, counterKey],
+      [ttlSeconds]
+    );
+    return parseAudienceNumber(response);
+  }
+
   async consumeFixedWindow(key: string, windowSeconds: number) {
     const response = await this.redis.eval<[number], [number, number]>(
       FIXED_WINDOW_SCRIPT,
@@ -535,6 +599,8 @@ type MemoryState = {
   results: Map<string, AudienceRequestResult>;
   stats: Map<string, StatsSnapshot>;
   presence: Map<string, Map<string, number>>;
+  audienceNumbers: Map<string, Map<string, number>>;
+  audienceSequences: Map<string, number>;
   windows: Map<string, { count: number; expiresAt: number }>;
 };
 
@@ -566,9 +632,13 @@ export function getAudienceStore(): AudienceStore {
       results: new Map(),
       stats: new Map(),
       presence: new Map(),
+      audienceNumbers: new Map(),
+      audienceSequences: new Map(),
       windows: new Map()
     };
     globalThis.__gatelmAudienceMemoryState.presence ??= new Map();
+    globalThis.__gatelmAudienceMemoryState.audienceNumbers ??= new Map();
+    globalThis.__gatelmAudienceMemoryState.audienceSequences ??= new Map();
     globalThis.__gatelmAudienceStore = new MemoryAudienceStore(
       globalThis.__gatelmAudienceMemoryState
     );
@@ -623,6 +693,14 @@ function countActiveMemoryAudience(
     }
   }
   return presence.size;
+}
+
+function parseAudienceNumber(response: unknown) {
+  const value = Number(response);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error("Redis audience number response is invalid.");
+  }
+  return value;
 }
 
 function parseFixedWindowResponse(response: unknown): [number, number] {
@@ -721,6 +799,14 @@ function serviceStatsKey(sessionId: string, serviceId: ServiceId) {
 
 function presenceKey(sessionId: string) {
   return `${PREFIX}:presence:${sessionId}`;
+}
+
+function audienceNumberKey(sessionId: string, clientId: string) {
+  return `${PREFIX}:audience-number:${sessionId}:client:${clientId}`;
+}
+
+function audienceNumberCounterKey(sessionId: string) {
+  return `${PREFIX}:audience-number:${sessionId}:sequence`;
 }
 
 function windowKey(bucket: string) {
