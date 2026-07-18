@@ -13,7 +13,8 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
-  TriangleAlert
+  TriangleAlert,
+  UserRound
 } from "lucide-react";
 import {
   type KeyboardEvent,
@@ -378,6 +379,14 @@ export function AudienceExperienceClient({
           <div className="audience-chat-heading">
             <h1>GateLM</h1>
             <p>AI 요청이 대시보드에 집계됩니다</p>
+          </div>
+          <div
+            aria-live="polite"
+            className="audience-employee-id"
+            data-ready={Boolean(session.employeeId)}
+          >
+            <UserRound aria-hidden="true" size={15} strokeWidth={2} />
+            <span>{session.employeeId ?? "사원--"}</span>
           </div>
         </div>
         <nav aria-label="AI 서비스" className="audience-service-tabs">

@@ -165,7 +165,7 @@ export function PresenterClient() {
         <section className="presenter-login-panel">
           <div className="product-mark"><ShieldCheck size={19} /> GateLM</div>
           <h1>발표자 로그인</h1>
-          <p>청중 참여용 QR 코드를 생성합니다.</p>
+          <p>발표용 QR 코드를 생성합니다.</p>
           <form onSubmit={login}>
             <input
               aria-hidden="true"
@@ -204,7 +204,6 @@ export function PresenterClient() {
       <header className="presenter-header presenter-qr-header">
         <div>
           <div className="product-mark"><ShieldCheck size={18} /> GateLM</div>
-          <h1>청중 참여</h1>
         </div>
         <button className="icon-button" disabled={busyAction === "logout"} onClick={logout} title="로그아웃" type="button">
           <LogOut size={18} />
@@ -231,7 +230,7 @@ export function PresenterClient() {
           <div className="presenter-qr-visual">
             {qrDataUrl ? (
               <Image
-                alt={`청중 참여 코드 ${session.code} QR 코드`}
+                alt={`참여 코드 ${session.code} QR 코드`}
                 height={360}
                 priority
                 src={qrDataUrl}

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { ensureAudienceClientCookie } from "@/lib/server/audience-cookie";
+import { formatAudienceEmployeeId } from "@/lib/server/audience-identity";
 import { getServerEnv } from "@/lib/server/env";
 import { getAudienceStore } from "@/lib/server/store";
 import { getOperationalState } from "@/lib/shared/types";
@@ -30,21 +31,26 @@ export async function GET(
     );
   }
 
+  const cookieCarrier = new NextResponse(null);
+  const clientId = ensureAudienceClientCookie(request, cookieCarrier);
+  const [audienceNumber] = await Promise.all([
+    store.getOrAssignAudienceNumber(session.id, clientId),
+    store.touchAudiencePresence(session.id, clientId)
+  ]);
+
   const response = NextResponse.json(
     {
       session: {
         code: session.code,
         operationalState: getOperationalState(session),
         runtimeMode: getServerEnv().AUDIENCE_RUNTIME_MODE,
-        challengeActive: session.challengeActive
+        challengeActive: session.challengeActive,
+        employeeId: formatAudienceEmployeeId(audienceNumber)
       }
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );
-  const clientId = ensureAudienceClientCookie(request, response);
-  await Promise.all([
-    store.getOrAssignAudienceNumber(session.id, clientId),
-    store.touchAudiencePresence(session.id, clientId)
-  ]);
+  const issuedCookie = cookieCarrier.headers.get("set-cookie");
+  if (issuedCookie) response.headers.set("set-cookie", issuedCookie);
   return response;
 }

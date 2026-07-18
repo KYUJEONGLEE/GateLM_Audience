@@ -12,6 +12,9 @@ describe("audience session route", () => {
 
     const firstEntry = await GET(requestFor(session.code), contextFor(session.code));
     const firstClientId = readIssuedClientId(firstEntry);
+    await expect(firstEntry.clone().json()).resolves.toMatchObject({
+      session: { employeeId: "사원01" }
+    });
     expect(
       await store.getOrAssignAudienceNumber(session.id, firstClientId)
     ).toBe(1);
@@ -21,12 +24,18 @@ describe("audience session route", () => {
       contextFor(session.code)
     );
     expect(refresh.headers.get("set-cookie")).toBeNull();
+    await expect(refresh.clone().json()).resolves.toMatchObject({
+      session: { employeeId: "사원01" }
+    });
     expect(
       await store.getOrAssignAudienceNumber(session.id, firstClientId)
     ).toBe(1);
 
     const secondEntry = await GET(requestFor(session.code), contextFor(session.code));
     const secondClientId = readIssuedClientId(secondEntry);
+    await expect(secondEntry.clone().json()).resolves.toMatchObject({
+      session: { employeeId: "사원02" }
+    });
     expect(secondClientId).not.toBe(firstClientId);
     expect(
       await store.getOrAssignAudienceNumber(session.id, secondClientId)

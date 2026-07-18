@@ -48,6 +48,7 @@ export type AudienceSessionView = {
   operationalState: OperationalState;
   runtimeMode: RuntimeMode;
   challengeActive: boolean;
+  employeeId?: string;
 };
 
 export type GateLMTrace = {
