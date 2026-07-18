@@ -438,11 +438,11 @@ function inferFixtureRouting(serviceId: string, prompt: string) {
 function buildFixtureResponse(serviceId: string, prompt: string) {
   if (
     serviceId === "email-translation" &&
-    prompt.includes("고객사에 공유할 안내 문안")
+    prompt.includes("정중한 공유 문안")
   ) {
     const scheduleItems = Array.from(
       prompt.matchAll(
-        /(7월 \d{1,2}일) \| ([^|\n]+) \| (완료|진행 중|예정)/g
+        /(\d{1,2}\.\d{1,2}) \| ([^|\n]+) \| (완료|작업 중|예정)/g
       ),
       (match) => ({
         date: match[1]!,
@@ -466,22 +466,22 @@ function buildFixtureResponse(serviceId: string, prompt: string) {
       };
 
       return [
-        "안녕하세요. 프로젝트 업무별 진행 현황을 공유드립니다.",
+        "안녕하세요. 업무별 진행 현황을 공유드립니다.",
         "",
-        section("완료된 일정", "완료"),
+        section("완료된 업무", "완료"),
         "",
-        section("진행 중인 일정", "진행 중"),
+        section("작업 중인 업무", "작업 중"),
         "",
-        section("예정된 일정", "예정"),
+        section("예정된 업무", "예정"),
         "",
-        "이후 일정의 진행 상태가 변경되면 다시 안내드리겠습니다. 협조해 주셔서 감사합니다."
+        "이후 진행 상태가 변경되면 다시 안내드리겠습니다. 협조해 주셔서 감사합니다."
       ].join("\n");
     }
   }
 
   if (
     serviceId !== "meeting-summary" ||
-    !prompt.includes("신규 고객 유입 수")
+    !prompt.includes("신규 회원 수")
   ) {
     return FIXTURE_SUCCESS_MESSAGE;
   }
@@ -523,7 +523,7 @@ function buildFixtureResponse(serviceId: string, prompt: string) {
   const minimumMonth = values.indexOf(minimum) + 1;
   const largestChangeDescription =
     largestChange === 0
-      ? "월별 유입 수가 모두 같아 눈에 띄는 변동이 없습니다."
+      ? "월별 신규 회원 수가 모두 같아 눈에 띄는 변동이 없습니다."
       : largestChangeIndex +
         "월에서 " +
         (largestChangeIndex + 1) +
@@ -542,7 +542,7 @@ function buildFixtureResponse(serviceId: string, prompt: string) {
       direction +
       "했습니다.",
     largestChangeDescription,
-    "신규 고객 유입이 가장 많았던 달은 " +
+    "신규 회원 수가 가장 많았던 달은 " +
       maximumMonth +
       "월(" +
       maximum +
@@ -551,7 +551,7 @@ function buildFixtureResponse(serviceId: string, prompt: string) {
       "월(" +
       minimum +
       "명)입니다.",
-    "변화 원인을 확인하려면 해당 월의 마케팅 채널별 유입, 캠페인 집행 내역과 가입 전환율을 함께 살펴보는 것이 좋습니다."
+    "변화 원인을 확인하려면 해당 월의 가입 경로, 캠페인 집행 내역과 가입 전환율을 함께 살펴보는 것이 좋습니다."
   ].join("\n");
 }
 function containsSyntheticSensitiveData(prompt: string) {

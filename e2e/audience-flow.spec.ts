@@ -39,6 +39,7 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   await expect(page.locator(".metric-card, .control-panel, .readiness-section")).toHaveCount(0);
 
   const audience = await context.newPage();
+  await audience.setViewportSize({ width: 390, height: 844 });
   collectConsoleErrors(audience, consoleErrors);
   let audienceRequestCount = 0;
   const requestedPrompts: string[] = [];
@@ -76,7 +77,7 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   await chartTab.click();
   await expect(chartTab).toHaveAttribute("aria-selected", "true");
   await expect(
-    audience.getByRole("heading", { name: "신규 고객 유입 분석" })
+    audience.getByRole("heading", { name: "신규 회원 가입 분석" })
   ).toBeVisible();
   const chartPoints = audience.getByRole("slider");
   await expect(chartPoints).toHaveCount(6);
@@ -91,30 +92,40 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
     String(firstPointValue + 5)
   );
   await expect(
-    audience.getByRole("button", { name: "AI로 유입 추세 분석하기" })
+    audience.getByRole("button", { name: "AI로 가입 추이 분석하기" })
   ).toBeEnabled();
 
   await scheduleTab.click();
   await expect(scheduleTab).toHaveAttribute("aria-selected", "true");
   await expect(
-    audience.getByRole("heading", { name: "프로젝트 업무 현황" })
+    audience.getByRole("heading", { name: "To Do List" })
   ).toBeVisible();
+  await expect(audience.locator(".audience-calendar")).toHaveCount(0);
+  await expect(audience.locator(".audience-schedule-item")).toHaveCount(5);
+
   const reviewStatus = audience.getByRole("group", {
-    name: "데이터 정합성 검수 진행 상태"
+    name: "연동 데이터 검수 진행 상태"
   });
-  await reviewStatus.getByRole("button", { name: "진행 중" }).click();
   await expect(
-    reviewStatus.getByRole("button", { name: "진행 중" })
+    reviewStatus.getByRole("button", { name: "작업 중" })
   ).toHaveAttribute("aria-pressed", "true");
+  await reviewStatus.getByRole("button", { name: "완료" }).click();
   await expect(
-    audience.getByRole("button", { name: "AI로 일정 안내 작성하기" })
-  ).toBeEnabled();
-  await audience
-    .getByRole("button", { name: "AI로 일정 안내 작성하기" })
-    .click();
-  await expect(
-    audience.getByText("안녕하세요. 프로젝트 업무별 진행 현황을 공유드립니다.")
-  ).toBeVisible();
+    reviewStatus.getByRole("button", { name: "완료" })
+  ).toHaveAttribute("aria-pressed", "true");
+
+  const scheduleSummaryButton = audience.getByRole("button", {
+    name: "AI로 진행 현황 요약하기"
+  });
+  await expect(scheduleSummaryButton).toBeEnabled();
+  await expect(scheduleSummaryButton).toBeInViewport();
+  await scheduleSummaryButton.click();
+
+  const sharedSummary = audience.getByText(
+    "안녕하세요. 업무별 진행 현황을 공유드립니다."
+  );
+  await expect(sharedSummary).toBeVisible();
+  await expect(sharedSummary).toBeInViewport();
   await expect(
     audience.getByRole("button", { name: "AI 응답 복사" })
   ).toBeVisible();
@@ -144,7 +155,7 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   const processButton = audience.getByRole("button", { name: "요청 보내기" });
   await expect(processButton).toBeEnabled();
   await processButton.click();
-  await expect(audience.getByText("비용 최적화 모델로 생성됨")).toBeVisible();
+  await expect(audience.locator(".audience-chat-model")).toBeVisible();
   await expect(audience.getByText("HTTP 200")).toHaveCount(0);
   await expect(audience.getByText("Cache MISS", { exact: true })).toHaveCount(0);
   await expect(audience.getByText("민감정보 없음")).toHaveCount(0);
@@ -184,7 +195,7 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   await audience.bringToFront();
   await textarea.fill("환불 절차를 세 단계로 안내해줘.");
   await processButton.click();
-  await expect(audience.getByText("HTTP 429")).toBeVisible();
+  await expect(audience.getByText("HTTP 429")).toHaveCount(0);
   await expect(
     audience.getByText("조직의 AI 사용량 정책에 따라 새로운 AI 서비스 요청을 처리할 수 없습니다")
   ).toBeVisible();

@@ -1,12 +1,36 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import {
+  ChatMarkdown,
   formatModel,
   getAudienceSafetyPresentation,
   readAudienceEventStream,
   shouldShowResponseModel
 } from "@/components/audience-experience-client";
 import type { AudienceRequestResult } from "@/lib/shared/types";
+
+describe("chat markdown", () => {
+  it("renders common GFM elements and keeps raw HTML inert", () => {
+    const html = renderToStaticMarkup(
+      createElement(ChatMarkdown, {
+        content:
+          "## Summary\n\n- **Done**\n- ~~Removed~~\n\n| Item | Value |\n| --- | --- |\n| Model | `gpt-5` |\n\n[GateLM](https://example.com)\n\n<script>alert(1)</script>"
+      })
+    );
+
+    expect(html).toContain("<h2>Summary</h2>");
+    expect(html).toContain("<ul>");
+    expect(html).toContain("<strong>Done</strong>");
+    expect(html).toContain("<del>Removed</del>");
+    expect(html).toContain("<table>");
+    expect(html).toContain("<code>gpt-5</code>");
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noreferrer noopener"');
+    expect(html).not.toContain("<script>");
+  });
+});
 
 describe("audience model label", () => {
   it("removes only the GateLM UUID prefix", () => {

@@ -7,6 +7,7 @@ import {
   CircleAlert,
   Copy,
   DatabaseZap,
+  ListChecks,
   LoaderCircle,
   MessageSquareText,
   RefreshCw,
@@ -19,11 +20,14 @@ import {
 import {
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
   useCallback,
   useEffect,
   useRef,
   useState
 } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 import {
   AUDIENCE_EXPERIENCES,
@@ -55,28 +59,58 @@ type ScheduleStatus = "completed" | "in-progress" | "planned";
 type ScheduleStatusMap = Record<string, ScheduleStatus>;
 
 const PROJECT_SCHEDULE_ITEMS = [
-  { id: "content", day: 21, dateLabel: "7월 21일", shortLabel: "자료", title: "콘텐츠 자료 취합" },
-  { id: "design", day: 22, dateLabel: "7월 22일", shortLabel: "디자인", title: "디자인 시안 제작" },
-  { id: "data", day: 24, dateLabel: "7월 24일", shortLabel: "데이터", title: "데이터 정합성 검수" },
-  { id: "guide", day: 27, dateLabel: "7월 27일", shortLabel: "가이드", title: "운영 가이드 작성" },
-  { id: "training", day: 29, dateLabel: "7월 29일", shortLabel: "교육", title: "담당자 교육 준비" }
+  {
+    id: "requirements",
+    date: "2026-07-20",
+    dateLabel: "7.20",
+    weekday: "MON",
+    title: "요구사항 최종 확인"
+  },
+  {
+    id: "design",
+    date: "2026-07-21",
+    dateLabel: "7.21",
+    weekday: "TUE",
+    title: "디자인 시안 전달"
+  },
+  {
+    id: "data",
+    date: "2026-07-22",
+    dateLabel: "7.22",
+    weekday: "WED",
+    title: "연동 데이터 검수"
+  },
+  {
+    id: "qa",
+    date: "2026-07-23",
+    dateLabel: "7.23",
+    weekday: "THU",
+    title: "최종 QA 결과 공유"
+  },
+  {
+    id: "guide",
+    date: "2026-07-24",
+    dateLabel: "7.24",
+    weekday: "FRI",
+    title: "운영 가이드 전달"
+  }
 ] as const;
 
 const PROJECT_STATUS_OPTIONS: readonly {
   label: string;
   value: ScheduleStatus;
 }[] = [
-  { label: "완료", value: "completed" },
-  { label: "진행 중", value: "in-progress" },
-  { label: "예정", value: "planned" }
+  { label: "예정", value: "planned" },
+  { label: "작업 중", value: "in-progress" },
+  { label: "완료", value: "completed" }
 ];
 
 const INITIAL_SCHEDULE_STATUSES: ScheduleStatusMap = {
-  content: "completed",
-  design: "in-progress",
-  data: "planned",
-  guide: "in-progress",
-  training: "completed"
+  requirements: "completed",
+  design: "completed",
+  data: "in-progress",
+  qa: "planned",
+  guide: "planned"
 };
 
 export function AudienceExperienceClient({
@@ -99,6 +133,7 @@ export function AudienceExperienceClient({
   const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [copiedTurnId, setCopiedTurnId] = useState<string | null>(null);
   const latestTurnRef = useRef<HTMLElement>(null);
+  const toolResultRef = useRef<HTMLElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const activeExperience =
@@ -152,6 +187,25 @@ export function AudienceExperienceClient({
     });
     return () => window.cancelAnimationFrame(animationFrame);
   }, [activeExperienceId, activeTurnCount, isChatExperience]);
+
+  useEffect(() => {
+    if (isChatExperience || activeTurnCount === 0) return;
+    const animationFrame = window.requestAnimationFrame(() => {
+      const reducedMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)"
+      ).matches;
+      toolResultRef.current?.scrollIntoView({
+        behavior: reducedMotion ? "auto" : "smooth",
+        block: "start"
+      });
+    });
+    return () => window.cancelAnimationFrame(animationFrame);
+  }, [
+    activeExperienceId,
+    activeTurnCount,
+    isChatExperience,
+    latestActiveTurn?.status
+  ]);
 
   const isClosed = session.operationalState === "CLOSED";
   const requestAvailable = clientReady && !submitting && !isClosed;
@@ -348,21 +402,22 @@ export function AudienceExperienceClient({
           );
         }
       }}
+      sectionRef={toolResultRef}
       title={
         activeExperience.id === "meeting-summary"
           ? "분석 결과"
           : activeExperience.id === "email-translation"
-            ? "고객사 공유 문안"
+            ? "일정 공유 문안"
             : "처리 결과"
       }
       emptyLabel={
         activeExperience.id === "email-translation"
-          ? "일정 상태를 선택하고 AI 버튼을 눌러 주세요."
+          ? "업무 상태를 선택하고 요약 버튼을 눌러 주세요."
           : undefined
       }
       pendingLabel={
         activeExperience.id === "email-translation"
-          ? "일정 안내를 작성하고 있습니다"
+          ? "공유 문안을 작성하고 있습니다"
           : undefined
       }
       turn={latestActiveTurn}
@@ -483,12 +538,10 @@ export function AudienceExperienceClient({
                         </strong>
                         {turn.status === "pending" ? (
                           turn.streamedContent ? (
-                            <p
-                              aria-live="polite"
-                              className="audience-chat-response-content audience-chat-streaming"
-                            >
-                              {turn.streamedContent}
-                            </p>
+                            <ChatMarkdown
+                              content={turn.streamedContent}
+                              streaming
+                            />
                           ) : (
                             <TypingIndicator />
                           )
@@ -558,7 +611,7 @@ export function AudienceExperienceClient({
               submitting={submitting}
             />
 
-            {toolResult}
+            {latestActiveTurn && toolResult}
           </>
         )}
       </section>
@@ -684,111 +737,62 @@ function ProjectSchedule({
   const completedCount = PROJECT_SCHEDULE_ITEMS.filter(
     (item) => statuses[item.id] === "completed"
   ).length;
-  const calendarCells = Array.from({ length: 35 }, (_, index) => {
-    const day = index - 2;
-    return day >= 1 && day <= 31 ? day : null;
-  });
 
   return (
     <div className="audience-schedule-workspace">
       <header className="audience-schedule-heading">
-        <div>
+        <div className="audience-schedule-heading-main">
           <span aria-hidden="true" className="audience-schedule-heading-icon">
-            <CalendarDays size={21} />
+            <ListChecks size={21} />
           </span>
-          <h2>프로젝트 업무 현황</h2>
+          <div className="audience-schedule-heading-copy">
+            <h2>To Do List</h2>
+            <p>7.20 – 7.24</p>
+          </div>
         </div>
         <span className="audience-schedule-progress">
-          {completedCount}/{PROJECT_SCHEDULE_ITEMS.length} 완료
+          {completedCount} / {PROJECT_SCHEDULE_ITEMS.length} 완료
         </span>
       </header>
 
       <section
-        aria-label="2026년 7월 프로젝트 캘린더"
-        className="audience-calendar"
+        aria-label="7월 20일부터 24일까지 할 일 목록"
+        className="audience-schedule-list"
       >
-        <div className="audience-calendar-month">
-          <strong>2026년 7월</strong>
-        </div>
-        <div aria-hidden="true" className="audience-calendar-weekdays">
-          {["일", "월", "화", "수", "목", "금", "토"].map((weekday) => (
-            <span key={weekday}>{weekday}</span>
-          ))}
-        </div>
-        <div className="audience-calendar-grid">
-          {calendarCells.map((day, index) => {
-            const scheduleItem = PROJECT_SCHEDULE_ITEMS.find(
-              (item) => item.day === day
-            );
-            const status = scheduleItem
-              ? statuses[scheduleItem.id]
-              : undefined;
-
-            return (
-              <div
-                aria-label={
-                  scheduleItem
-                    ? scheduleItem.dateLabel + " " + scheduleItem.title
-                    : day
-                      ? "7월 " + day + "일"
-                      : undefined
-                }
-                className="audience-calendar-day"
-                data-has-event={Boolean(scheduleItem)}
-                data-status={status}
-                key={"calendar-" + index}
-              >
-                {day && <span className="audience-calendar-day-number">{day}</span>}
-                {scheduleItem && (
-                  <span className="audience-calendar-event">
-                    {scheduleItem.shortLabel}
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <section className="audience-schedule-statuses">
-        <div className="audience-schedule-section-heading">
-          <h3>업무별 진행 상황</h3>
-        </div>
-        <div className="audience-schedule-list">
-          {PROJECT_SCHEDULE_ITEMS.map((item) => (
-            <article className="audience-schedule-item" key={item.id}>
-              <div className="audience-schedule-item-copy">
-                <time dateTime={"2026-07-" + String(item.day).padStart(2, "0")}>
-                  {item.dateLabel}
-                </time>
-                <strong>{item.title}</strong>
-              </div>
-              <div
-                aria-label={item.title + " 진행 상태"}
-                className="audience-schedule-status-control"
-                role="group"
-              >
-                {PROJECT_STATUS_OPTIONS.map((option) => {
-                  const selected = statuses[item.id] === option.value;
-                  return (
-                    <button
-                      aria-pressed={selected}
-                      data-active={selected}
-                      data-status={option.value}
-                      disabled={isClosed || submitting}
-                      key={option.value}
-                      onClick={() => onStatusChange(item.id, option.value)}
-                      type="button"
-                    >
-                      <span aria-hidden="true" />
-                      {option.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </article>
-          ))}
-        </div>
+        {PROJECT_SCHEDULE_ITEMS.map((item) => (
+          <article className="audience-schedule-item" key={item.id}>
+            <div className="audience-schedule-item-main">
+              <span className="audience-schedule-day">
+                <b>{item.weekday}</b>
+                <time dateTime={item.date}>{item.dateLabel}</time>
+              </span>
+              <strong>{item.title}</strong>
+            </div>
+            <div
+              aria-label={item.title + " 진행 상태"}
+              className="audience-schedule-status-control"
+              role="group"
+            >
+              {PROJECT_STATUS_OPTIONS.map((option) => {
+                const selected = statuses[item.id] === option.value;
+                return (
+                  <button
+                    aria-pressed={selected}
+                    data-active={selected}
+                    data-status={option.value}
+                    disabled={isClosed || submitting}
+                    key={option.value}
+                    onClick={() => onStatusChange(item.id, option.value)}
+                    type="button"
+                  >
+                    <span aria-hidden="true" />
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          </article>
+        ))}
       </section>
 
       {isClosed && <ClosedStatus />}
@@ -803,7 +807,7 @@ function ProjectSchedule({
         ) : (
           <Sparkles size={18} />
         )}
-        AI로 일정 안내 작성하기
+        AI로 진행 현황 요약하기
       </button>
     </div>
   );
@@ -917,8 +921,8 @@ function InteractiveChart({
       <header className="audience-chart-heading">
         <div>
 
-          <h2>신규 고객 유입 분석</h2>
-          <p>1월부터 6월까지 월별 고객 수를 조정해 보세요.</p>
+          <h2>신규 회원 가입 분석</h2>
+          <p>1월부터 6월까지 월별 신규 회원 수를 조정해 보세요.</p>
         </div>
         <button
           className="audience-chart-reset"
@@ -932,7 +936,7 @@ function InteractiveChart({
 
       <div className="audience-chart-stage">
         <svg
-          aria-label="값을 조절할 수 있는 최근 6개월 신규 고객 유입 그래프"
+          aria-label="값을 조절할 수 있는 최근 6개월 신규 회원 가입 그래프"
           className="audience-chart-svg"
           ref={chartRef}
           role="group"
@@ -945,7 +949,7 @@ function InteractiveChart({
             x={CHART_LEFT}
             y={27}
           >
-            신규 고객 수(명)
+            신규 회원 수(명)
           </text>
 
           {CHART_GRID_VALUES.map((gridValue) => {
@@ -997,7 +1001,7 @@ function InteractiveChart({
               <g
                 aria-label={
                   CHART_MONTH_LABELS[index] +
-                  " 신규 고객 " +
+                  " 신규 회원 " +
                   value +
                   "명"
                 }
@@ -1107,7 +1111,7 @@ function InteractiveChart({
         ) : (
           <Sparkles size={18} />
         )}
-        AI로 유입 추세 분석하기
+        AI로 가입 추이 분석하기
       </button>
     </div>
   );
@@ -1117,6 +1121,7 @@ function ToolResult({
   emptyLabel = "실행하면 결과가 여기에 표시됩니다.",
   onCopy,
   pendingLabel = "분석하고 있습니다",
+  sectionRef,
   title,
   turn
 }: {
@@ -1124,11 +1129,16 @@ function ToolResult({
   emptyLabel?: string;
   onCopy: () => void;
   pendingLabel?: string;
+  sectionRef: RefObject<HTMLElement | null>;
   title: string;
   turn?: ChatTurn;
 }) {
   return (
-    <section aria-live="polite" className="audience-tool-result">
+    <section
+      aria-live="polite"
+      className="audience-tool-result"
+      ref={sectionRef}
+    >
       <div className="audience-tool-result-heading">
         <h3>{title}</h3>
       </div>
@@ -1246,6 +1256,38 @@ export function getAudienceSafetyPresentation(
   return null;
 }
 
+export function ChatMarkdown({
+  content,
+  streaming = false
+}: {
+  content: string;
+  streaming?: boolean;
+}) {
+  return (
+    <div
+      aria-live={streaming ? "polite" : undefined}
+      className={
+        "audience-chat-response-content audience-chat-markdown" +
+        (streaming ? " audience-chat-streaming" : "")
+      }
+    >
+      <ReactMarkdown
+        components={{
+          a: ({ children, href }) => (
+            <a href={href} rel="noreferrer noopener" target="_blank">
+              {children}
+            </a>
+          )
+        }}
+        remarkPlugins={[remarkGfm]}
+        skipHtml
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
 function AssistantResponse({
   copied,
   disabled,
@@ -1280,7 +1322,7 @@ function AssistantResponse({
 
   return (
     <div className="audience-chat-response" data-outcome={result.outcome}>
-      <p className="audience-chat-response-content">{content}</p>
+      <ChatMarkdown content={content} />
 
       <div className="audience-chat-response-meta">
         <button
@@ -1328,7 +1370,7 @@ function AssistantResponse({
 function buildClientSchedulePrompt(statuses: ScheduleStatusMap) {
   const statusLabels: Record<ScheduleStatus, string> = {
     completed: "완료",
-    "in-progress": "진행 중",
+    "in-progress": "작업 중",
     planned: "예정"
   };
   const scheduleLines = PROJECT_SCHEDULE_ITEMS.map(
@@ -1341,9 +1383,9 @@ function buildClientSchedulePrompt(statuses: ScheduleStatusMap) {
   );
 
   return [
-    "다음 프로젝트 업무별 진행 현황과 예정일을 고객사에 공유할 안내 문안으로 작성하세요.",
+    "다음 업무별 진행 상태와 예정일을 정중한 공유 문안으로 작성하세요. '협력사', '고객사', '여러분'처럼 수신자를 특정하는 호칭은 쓰지 마세요.",
     ...scheduleLines,
-    "완료된 업무, 진행 중인 업무, 예정된 업무를 구분하고 제공되지 않은 변경이나 사유는 추측하지 마세요."
+    "'안녕하세요.'로 시작하고 완료된 업무, 작업 중인 업무, 예정된 업무를 구분하세요. 제공되지 않은 변경이나 사유는 추측하지 마세요."
   ]
     .join("\n")
     .slice(0, 300);
@@ -1357,9 +1399,9 @@ function buildChartAnalysisPrompt(values: number[]) {
     )
     .join(", ");
   return (
-    "다음은 최근 6개월 신규 고객 유입 수입니다. " +
+    "다음은 최근 6개월 신규 회원 수입니다. " +
     data +
-    ". 전체 유입 추세, 전월 대비 가장 큰 변화, 고객 유입이 가장 많고 적은 달, 추가로 확인할 점을 간결하게 분석하세요."
+    ". 이 데이터에서 특히 눈에 띄는 흐름이나 변화를 중심으로 자연스럽게 해석해 주세요. 필요하다면 실무적으로 추가 확인할 점도 제안하되, 정해진 항목을 모두 나열할 필요는 없습니다. 데이터에 없는 원인은 단정하지 마세요."
   );
 }
 function resizeComposer(element: HTMLTextAreaElement) {

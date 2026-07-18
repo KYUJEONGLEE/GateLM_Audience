@@ -26,16 +26,16 @@ export const AUDIENCE_SERVICES: readonly AudienceService[] = [
     id: "meeting-summary",
     name: "차트 분석",
     category: "데이터 분석 AI",
-    summary: "최근 6개월 신규 고객 유입의 흐름과 주요 변화를 해석합니다.",
-    actionLabel: "유입 추세 분석하기",
+    summary: "최근 6개월 신규 회원 가입의 흐름과 주요 변화를 해석합니다.",
+    actionLabel: "가입 추이 분석하기",
     fixtures: AUDIENCE_FIXTURES["meeting-summary"]
   },
   {
     id: "email-translation",
     name: "일정 공유",
     category: "프로젝트 커뮤니케이션 AI",
-    summary: "프로젝트 진행 상태를 고객사 공유용 일정 안내로 작성합니다.",
-    actionLabel: "일정 안내 작성하기",
+    summary: "업무별 진행 상태를 일정 공유 문안으로 정리합니다.",
+    actionLabel: "진행 현황 요약하기",
     fixtures: AUDIENCE_FIXTURES["email-translation"]
   },
   {
