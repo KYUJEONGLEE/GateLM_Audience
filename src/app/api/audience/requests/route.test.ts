@@ -8,7 +8,7 @@ import {
   type GatewayAdapter
 } from "@/lib/server/interactive-gateway";
 import { getAudienceStore } from "@/lib/server/store";
-import type { GateLMTrace } from "@/lib/shared/types";
+import type { GateLMTrace, ServiceId } from "@/lib/shared/types";
 
 const clientId = "957b1580-351a-4adf-8753-eb4e154191ef";
 const clientRequestId = "35b1ef79-2d57-491a-aa93-f8d706a0319e";
@@ -100,9 +100,17 @@ describe("audience request route", () => {
     });
   });
 
-  it("streams Gateway deltas and records the final result once", async () => {
+  it.each([
+    ["customer-reply", "customer-reply-01"],
+    ["meeting-summary", "meeting-summary-01"],
+    ["email-translation", "email-translation-01"]
+  ] as const)(
+    "streams Gateway deltas for %s and records the final result once",
+    async (serviceId, fixtureId) => {
     const execute = vi.fn<GatewayAdapter["execute"]>();
-    const stream: NonNullable<GatewayAdapter["stream"]> = async function* () {
+    let streamedServiceId: ServiceId | null = null;
+    const stream: NonNullable<GatewayAdapter["stream"]> = async function* (service) {
+      streamedServiceId = service.id;
       yield { type: "delta", content: "GateLM " };
       yield { type: "delta", content: "stream" };
       yield {
@@ -123,7 +131,13 @@ describe("audience request route", () => {
     await store.updateSession(session.id, { access: "OPEN" });
 
     const response = await POST(
-      requestFor(session.code, clientRequestId, "customer-reply-01", true)
+      requestFor(
+        session.code,
+        clientRequestId,
+        fixtureId,
+        true,
+        serviceId
+      )
     );
     const body = await response.text();
     const stats = await store.getStats(session.id);
@@ -132,6 +146,7 @@ describe("audience request route", () => {
     expect(response.headers.get("content-type")).toContain(
       "text/event-stream"
     );
+    expect(streamedServiceId).toBe(serviceId);
     expect(body).toContain('event: delta\ndata: {"content":"GateLM "}');
     expect(body).toContain('event: delta\ndata: {"content":"stream"}');
     expect(body).toContain("event: complete");
@@ -173,7 +188,8 @@ function requestFor(
   sessionCode: string,
   requestId: string,
   fixtureId = "customer-reply-01",
-  stream = false
+  stream = false,
+  serviceId: ServiceId = "customer-reply"
 ) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -190,7 +206,7 @@ function requestFor(
       fixtureId,
       prompt: defaultPrompt,
       sessionCode,
-      serviceId: "customer-reply"
+      serviceId
     })
   });
 }

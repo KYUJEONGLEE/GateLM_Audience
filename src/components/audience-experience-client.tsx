@@ -228,10 +228,10 @@ export function AudienceExperienceClient({
     }
 
     const turnId = crypto.randomUUID();
-    const shouldStream = experience.id === "customer-reply";
+    const isChatRequest = experience.id === "customer-reply";
     setSubmitting(true);
     setCopiedTurnId(null);
-    if (shouldStream) {
+    if (isChatRequest) {
       setChatDraft("");
       if (textareaRef.current) textareaRef.current.style.height = "auto";
     }
@@ -249,9 +249,7 @@ export function AudienceExperienceClient({
       const response = await fetch("/api/audience/requests", {
         method: "POST",
         headers: {
-          Accept: shouldStream
-            ? "text/event-stream"
-            : "application/json",
+          Accept: "text/event-stream",
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
@@ -267,7 +265,7 @@ export function AudienceExperienceClient({
         ?.toLowerCase()
         .includes("text/event-stream");
       const payload =
-        shouldStream && isEventStream
+        isEventStream
           ? await readAudienceEventStream(response, (content) => {
               setTurns((current) =>
                 current.map((turn) =>
@@ -333,7 +331,7 @@ export function AudienceExperienceClient({
     } finally {
       setSubmitting(false);
       void refreshSession();
-      if (shouldStream) {
+      if (isChatRequest) {
         window.requestAnimationFrame(() => {
           if (window.matchMedia("(pointer: fine)").matches) {
             textareaRef.current?.focus();
@@ -1151,14 +1149,25 @@ function ToolResult({
           <p>{emptyLabel}</p>
         </div>
       ) : turn.status === "pending" ? (
-        <div
-          aria-label="AI가 요청을 분석하고 있습니다"
-          className="audience-tool-result-pending"
-          role="status"
-        >
-          <LoaderCircle className="audience-chat-spinner" size={22} />
-          <strong>{pendingLabel}</strong>
-        </div>
+        turn.streamedContent ? (
+          <div
+            className="audience-tool-result-body"
+            data-streaming="true"
+          >
+            <p className="audience-tool-result-content audience-chat-streaming">
+              {turn.streamedContent}
+            </p>
+          </div>
+        ) : (
+          <div
+            aria-label="AI가 요청을 분석하고 있습니다"
+            className="audience-tool-result-pending"
+            role="status"
+          >
+            <LoaderCircle className="audience-chat-spinner" size={22} />
+            <strong>{pendingLabel}</strong>
+          </div>
+        )
       ) : turn.result ? (
         <div
           className="audience-tool-result-body"

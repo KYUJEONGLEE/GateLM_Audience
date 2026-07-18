@@ -44,6 +44,7 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   let audienceRequestCount = 0;
   const requestedPrompts: string[] = [];
   const requestedServiceIds: string[] = [];
+  const requestedAcceptHeaders: string[] = [];
   audience.on("request", (request) => {
     if (request.method() === "POST" && request.url().endsWith("/api/audience/requests")) {
       audienceRequestCount += 1;
@@ -53,6 +54,7 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
       };
       if (payload.prompt) requestedPrompts.push(payload.prompt);
       if (payload.serviceId) requestedServiceIds.push(payload.serviceId);
+      requestedAcceptHeaders.push(request.headers()["accept"] ?? "");
     }
   });
 
@@ -91,9 +93,20 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
     "aria-valuenow",
     String(firstPointValue + 5)
   );
+  const chartAnalyzeButton = audience.getByRole("button", {
+    name: "AI로 가입 추이 분석하기"
+  });
+  await expect(chartAnalyzeButton).toBeEnabled();
+  await chartAnalyzeButton.click();
   await expect(
-    audience.getByRole("button", { name: "AI로 가입 추이 분석하기" })
-  ).toBeEnabled();
+    audience.getByRole("button", { name: "AI 응답 복사" })
+  ).toBeVisible();
+  expect(requestedServiceIds).toEqual(["meeting-summary"]);
+  expect(requestedAcceptHeaders).toEqual(["text/event-stream"]);
+  audienceRequestCount = 0;
+  requestedPrompts.length = 0;
+  requestedServiceIds.length = 0;
+  requestedAcceptHeaders.length = 0;
 
   await scheduleTab.click();
   await expect(scheduleTab).toHaveAttribute("aria-selected", "true");
@@ -130,9 +143,11 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
     audience.getByRole("button", { name: "AI 응답 복사" })
   ).toBeVisible();
   expect(requestedServiceIds).toEqual(["email-translation"]);
+  expect(requestedAcceptHeaders).toEqual(["text/event-stream"]);
   audienceRequestCount = 0;
   requestedPrompts.length = 0;
   requestedServiceIds.length = 0;
+  requestedAcceptHeaders.length = 0;
 
   await chatbotTab.click();
   await expect(chatbotTab).toHaveAttribute("aria-selected", "true");
@@ -163,12 +178,17 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   expect(audienceRequestCount).toBe(1);
   expect(requestedPrompts).toEqual([prompt]);
   expect(requestedServiceIds).toEqual(["customer-reply"]);
+  expect(requestedAcceptHeaders).toEqual(["text/event-stream"]);
 
   await audience.getByRole("button", { name: "같은 요청 다시 보내기" }).click();
   await expect(audience.getByText("Cache HIT", { exact: true })).toHaveCount(0);
   await expect(audience.getByText("외부 모델 호출 없이 저장된 응답을 반환했습니다.")).toBeVisible();
   expect(audienceRequestCount).toBe(2);
   expect(requestedPrompts).toEqual([prompt, prompt]);
+  expect(requestedAcceptHeaders).toEqual([
+    "text/event-stream",
+    "text/event-stream"
+  ]);
 
   await page.bringToFront();
   const rateLimitControlStatus = await page.evaluate(async () => {
