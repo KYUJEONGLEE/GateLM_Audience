@@ -5,14 +5,11 @@ import { randomUUID } from "node:crypto";
 const SERVICE_IDS = [
   "customer-reply",
   "meeting-summary",
-  "email-translation",
-  "daily-fortune",
-  "recipe-recommender",
-  "smart-completion"
+  "email-translation"
 ];
-const MAX_PARTICIPANTS = 100;
-const MAX_REQUESTS_PER_PARTICIPANT = 12;
-const HARD_MAX_GATEWAY_REQUESTS = 1_200;
+const MAX_PARTICIPANTS = 120;
+const MAX_REQUESTS_PER_PARTICIPANT = 3;
+const HARD_MAX_GATEWAY_REQUESTS = 360;
 const REQUEST_TIMEOUT_MS = 25_000;
 
 await main().catch((error) => {
@@ -150,8 +147,7 @@ async function runParticipantClicks({
   for (let requestIndex = 0; requestIndex < plan.offsetsMs.length; requestIndex += 1) {
     await sleepUntil(loadStartsAt + plan.offsetsMs[requestIndex]);
     const serviceId = SERVICE_IDS[(plan.participantIndex + requestIndex) % SERVICE_IDS.length];
-    const fixtureNumber = ((plan.participantIndex * 3 + requestIndex) % 10) + 1;
-    const fixtureId = `${serviceId}-${String(fixtureNumber).padStart(2, "0")}`;
+    const fixtureId = `${serviceId}-01`;
     const startedAt = performance.now();
     metrics.requestPosts += 1;
     metrics.inFlight += 1;
@@ -166,6 +162,7 @@ async function runParticipantClicks({
         body: JSON.stringify({
           clientRequestId: randomUUID(),
           fixtureId,
+          prompt: promptFor(serviceId, plan.participantIndex, requestIndex),
           sessionCode: options.sessionCode,
           serviceId
         })
@@ -261,6 +258,25 @@ function classifyResponse(response, body) {
     return "gatewayFailed";
   }
   return "otherResponses";
+}
+
+function promptFor(serviceId, participantIndex, requestIndex) {
+  const marker = `${participantIndex + 1}-${requestIndex + 1}`;
+
+  if (serviceId === "meeting-summary") {
+    const values = Array.from(
+      { length: 6 },
+      (_, monthIndex) => 25 + ((participantIndex * 7 + requestIndex * 11 + monthIndex * 13) % 71)
+    );
+    return `Analyze January-to-June new-customer counts: ${values.join(", ")}. Write no more than four sentences. Load marker: ${marker}.`;
+  }
+
+  if (serviceId === "email-translation") {
+    const designStatus = participantIndex % 2 === 0 ? "in progress" : "scheduled";
+    return `Write a concise client-facing schedule update: content collection=completed; design=${designStatus}; data review=in progress; guide=scheduled; training=scheduled. Load marker: ${marker}.`;
+  }
+
+  return `Give two practical tips for prioritizing today's work. Load marker: ${marker}.`;
 }
 
 function createMetrics() {
@@ -427,20 +443,20 @@ function parseOptions(args) {
     index += 1;
   }
 
-  const participants = integerOption(values, "participants", 50, 1, MAX_PARTICIPANTS);
-  const minDurationSeconds = integerOption(values, "min-duration", 20, 5, 60);
-  const maxDurationSeconds = integerOption(values, "max-duration", 40, 5, 60);
+  const participants = integerOption(values, "participants", 120, 1, MAX_PARTICIPANTS);
+  const minDurationSeconds = integerOption(values, "min-duration", 10, 5, 60);
+  const maxDurationSeconds = integerOption(values, "max-duration", 20, 5, 60);
   const minRequestsPerParticipant = integerOption(
     values,
     "min-requests",
-    8,
+    1,
     1,
     MAX_REQUESTS_PER_PARTICIPANT
   );
   const maxRequestsPerParticipant = integerOption(
     values,
     "max-requests",
-    MAX_REQUESTS_PER_PARTICIPANT,
+    2,
     1,
     MAX_REQUESTS_PER_PARTICIPANT
   );
@@ -449,7 +465,7 @@ function parseOptions(args) {
   const maxGatewayRequests = integerOption(
     values,
     "max-gateway-requests",
-    600,
+    240,
     1,
     HARD_MAX_GATEWAY_REQUESTS
   );
@@ -541,20 +557,20 @@ function printHelp() {
 Usage:
   npm run test:load:audience -- --session G4EFL2
 
-Defaults model 50 audience members making 8-12 sequential clicks each over 20-40 seconds.
+Defaults model 120 audience members making 1-2 sequential requests each over 10-20 seconds.
 The script also reproduces the UI's two-second session polling. Request POSTs are never retried.
 
 Options:
   --origin URL                  Audience deployment (default http://127.0.0.1:3100)
   --session CODE               Existing OPEN audience session code
-  --participants N             Virtual audience members, max 100 (default 50)
-  --min-duration N             Minimum participant duration in seconds (default 20)
-  --max-duration N             Maximum participant duration in seconds (default 40)
-  --min-requests N             Minimum clicks per participant (default 8)
-  --max-requests N             Maximum clicks per participant, max 12 (default 12)
+  --participants N             Virtual audience members, max 120 (default 120)
+  --min-duration N             Minimum participant duration in seconds (default 10)
+  --max-duration N             Maximum participant duration in seconds (default 20)
+  --min-requests N             Minimum requests per participant (default 1)
+  --max-requests N             Maximum requests per participant, max 3 (default 2)
   --poll-interval N            Session polling interval in seconds (default 2)
   --start-delay N              Delay after joins before traffic starts (default 5)
-  --max-gateway-requests N     Hard plan cap, max 1200 (default 600)
+  --max-gateway-requests N     Hard plan cap, max 360 (default 240)
   --seed N                     Deterministic schedule seed (default 20260714)
   --confirm-host HOST          Required exact host for non-local targets
   --allow-real-gateway         Required when the target reports real runtime mode

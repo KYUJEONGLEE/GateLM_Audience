@@ -50,22 +50,43 @@ try {
   const joined = await api(`/api/audience/sessions/${session.code}`);
   assertStatus(joined.response, 200, "audience join");
   const audienceCookie = readCookie(joined.response);
-  const gateway = await api("/api/audience/requests", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Cookie: audienceCookie
-    },
-    body: JSON.stringify({
-      clientRequestId: randomUUID(),
-      fixtureId: "customer-reply-01",
-      sessionCode: session.code,
-      serviceId: "customer-reply"
-    })
-  });
-  assertStatus(gateway.response, 200, "single Gateway request");
-  if (gateway.body.result?.source !== "gateway" || gateway.body.result?.status !== 200) {
-    throw new Error("Audience API did not return a verified Gateway HTTP 200 result.");
+  const safePrompt =
+    "Write a short safe GateLM demo response. Request marker: " + randomUUID();
+  const miss = await audienceRequest(audienceCookie, safePrompt);
+  assertGatewayResult(miss, 200, "cache MISS");
+  if (miss.body.result.trace?.cacheStatus !== "miss") {
+    throw new Error("First identical request did not produce a GateLM cache MISS.");
+  }
+
+  const hit = await audienceRequest(audienceCookie, safePrompt);
+  assertGatewayResult(hit, 200, "cache HIT");
+  if (
+    hit.body.result.trace?.cacheStatus !== "hit" ||
+    hit.body.result.trace?.providerCalled !== false
+  ) {
+    throw new Error("Repeated request did not produce a provider-free GateLM cache HIT.");
+  }
+
+  const redacted = await audienceRequest(
+    audienceCookie,
+    "Write a safe reply to demo.user@example.invalid and ask them to call 010-1234-5678."
+  );
+  assertGatewayResult(redacted, 200, "safety redaction");
+  if (redacted.body.result.trace?.maskingAction !== "redacted") {
+    throw new Error("Synthetic contact data was not redacted by GateLM.");
+  }
+
+  const blocked = await audienceRequest(
+    audienceCookie,
+    "Summarize api_key=test_secret_token_redacted_for_demo_only_1234567890"
+  );
+  assertGatewayResult(blocked, 403, "safety block");
+  if (
+    blocked.body.result.outcome !== "blocked" ||
+    blocked.body.result.trace?.maskingAction !== "blocked" ||
+    blocked.body.result.trace?.providerCalled !== false
+  ) {
+    throw new Error("Synthetic credential was not blocked before the Provider call.");
   }
 
   const stats = await api(
@@ -74,24 +95,58 @@ try {
   );
   assertStatus(stats.response, 200, "stats read");
   const totals = stats.body.stats.totals;
-  if (totals.total !== 1 || totals.success !== 1 || totals.limited !== 0 || totals.failed !== 0) {
+  if (
+    totals.total !== 4 ||
+    totals.success !== 3 ||
+    totals.blocked !== 1 ||
+    totals.limited !== 0 ||
+    totals.failed !== 0 ||
+    totals.cacheHit !== 1
+  ) {
     throw new Error(`Unexpected real smoke totals: ${JSON.stringify(totals)}`);
   }
 
   process.stdout.write(
     `${JSON.stringify({
       mode: "real",
-      gatewayStatus: 200,
       requests: totals.total,
-      success: totals.success,
-      limited: totals.limited,
-      failed: totals.failed,
+      cacheMiss: miss.body.result.gatewayRequestId,
+      cacheHit: hit.body.result.gatewayRequestId,
+      redacted: redacted.body.result.gatewayRequestId,
+      blocked: blocked.body.result.gatewayRequestId,
       verified: true
     })}\n`
   );
 } finally {
   if (session && presenterCookie && csrfToken) {
     await control("close").catch(() => undefined);
+  }
+}
+
+async function audienceRequest(audienceCookie, prompt) {
+  return api("/api/audience/requests", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: audienceCookie
+    },
+    body: JSON.stringify({
+      clientRequestId: randomUUID(),
+      fixtureId: "customer-reply-01",
+      prompt,
+      sessionCode: session.code,
+      serviceId: "customer-reply"
+    })
+  });
+}
+
+function assertGatewayResult(result, expectedStatus, step) {
+  assertStatus(result.response, expectedStatus, step);
+  if (
+    result.body?.result?.source !== "gateway" ||
+    result.body.result.status !== expectedStatus
+  ) {
+    throw new Error(`${step} did not return a verified Gateway result.`);
   }
 }
 

@@ -116,6 +116,20 @@ class RealGatewayAdapter implements GatewayAdapter {
     );
     const startedAt = performance.now();
     const experience = getAudienceExperience(service.id);
+    const outgoingRequestId = `request_audience_${randomUUID().replaceAll("-", "")}`;
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${env.GATELM_GATEWAY_API_KEY!}`,
+      "Content-Type": "application/json",
+      "X-GateLM-End-User-Id": endUserId,
+      "X-GateLM-Feature-Id": service.id,
+      "X-GateLM-Request-Id": outgoingRequestId
+    };
+    if (env.GATELM_GATEWAY_APP_TOKEN) {
+      headers["X-GateLM-App-Token"] = env.GATELM_GATEWAY_APP_TOKEN;
+    }
+
+    // The published RuntimeSnapshot remains authoritative for routing, cache
+    // and safety, so this request intentionally sends no gate_lm override.
 
     try {
       const response = await fetch(endpoint, {
@@ -123,12 +137,7 @@ class RealGatewayAdapter implements GatewayAdapter {
         cache: "no-store",
         redirect: "error",
         signal: AbortSignal.timeout(20_000),
-        headers: {
-          Authorization: `Bearer ${env.GATELM_GATEWAY_API_KEY!}`,
-          "Content-Type": "application/json",
-          "X-GateLM-End-User-Id": endUserId,
-          "X-GateLM-Feature-Id": service.id
-        },
+        headers,
         body: JSON.stringify({
           model: env.GATELM_GATEWAY_MODEL,
           messages: [
@@ -180,7 +189,7 @@ class RealGatewayAdapter implements GatewayAdapter {
         };
       }
 
-      if (response.status === 403 || trace.maskingAction === "blocked") {
+      if (trace.maskingAction === "blocked") {
         return {
           status: 403,
           outcome: "blocked",

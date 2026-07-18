@@ -1,15 +1,17 @@
 # GateLM Audience
 
-GateLM Audience is an independent, presentation-only AI service hub. Audience members enter a free-form prompt through one focused mobile interface, inspect GateLM routing/cache/safety metadata, repeat the same request for a Cache HIT, and then observe real Gateway `HTTP 429` responses after a Rate Limit policy is applied.
+GateLM Audience is an independent, presentation-only AI service hub with three mobile-first views: an internal chatbot, new-customer chart analysis, and client-facing schedule sharing. In real mode, every audience action crosses the GateLM Gateway so routing, cache, safety, cost, and invocation logs appear in the actual GateLM dashboard.
 
 This repository is intentionally isolated from `LLMOps-Gateway`. Do not copy source files from that repository or merge this project into it.
 
+This demo intentionally does not call Tenant Chat's private conversation API. Tenant Chat requires a signed-in user session and a privately signed workload identity; the anonymous audience instead uses the supported public Project Gateway route, `POST /v1/chat/completions`, which runs GateLM's production routing, cache, safety, Provider, cost, and logging pipeline.
+
 ## Architecture
 
-- Next.js App Router and TypeScript serve the audience input page and a QR-only presenter handoff page.
-- Browsers call only same-origin Audience API routes.
-- Server-only adapters call GateLM Gateway and Control Plane.
-- The audience UI offers one example-free, free-form prompt limited to 300 characters. A server-selected allowlisted service/fixture pair remains hidden from the audience and is validated before forwarding the text.
+- Next.js App Router and TypeScript serve the three-tab audience page and a QR-only presenter handoff page.
+- Browsers call only same-origin Audience API routes; no Gateway credential is shipped to a phone.
+- The server-only adapter calls GateLM's public `POST /v1/chat/completions` route with a Project API key.
+- The chatbot accepts up to 300 free-form characters, while chart and schedule tools generate short structured prompts from the visible UI state.
 - Redis stores session state, idempotency claims, request outcomes, public endpoint limits, and atomic statistics across instances.
 - Fixture mode uses deterministic local responses for development only; the presentation flow must use real mode so requests appear in the actual GateLM dashboard.
 
@@ -50,7 +52,7 @@ On Vercel, keep System Environment Variables enabled and omit `APP_ORIGIN`. Prev
 
 Vercel deployment requires GateLM Gateway to be reachable from the internet over HTTPS. The QR-only presenter page does not publish policies; routing, cache, safety, and Rate Limit changes are made in the actual GateLM dashboard.
 
-GateLM Gateway authentication uses `Authorization: Bearer <Project Gateway API Key>`. The Gateway resolves the Project's default active Application from that key. The Audience server also adds the per-service `X-GateLM-Feature-Id`; credentials are never returned to browsers or logged. Use a dedicated presentation Project with exactly one active Application so the resolved Application is deterministic.
+GateLM Gateway authentication uses `Authorization: Bearer <Project Gateway API Key>`. The Gateway resolves the Project's default active Application from that key. The Audience server also sends a unique `X-GateLM-Request-Id`, a pseudonymous `X-GateLM-End-User-Id`, and the per-service `X-GateLM-Feature-Id`; credentials are never returned to browsers or logged. Current GateLM needs only the Project API key. Set `GATELM_GATEWAY_APP_TOKEN` only when an older deployed Gateway still requires that compatibility header. Use a dedicated presentation Project with exactly one active Application so resolution is deterministic.
 
 The optional server-side control endpoint remains for fixture and automated tests. A real presentation does not use it and does not require Control Plane credentials.
 
@@ -68,11 +70,11 @@ npm run test:smoke:real
 npm audit --audit-level=high
 ```
 
-The E2E suite runs desktop and mobile Chromium projects. It verifies the presentation flow from free-form prompt to Cache MISS, repeated-request Cache HIT, and a new request blocked by Rate Limit. Production readiness also requires a real Gateway smoke test confirming that observed `200`/`403`/`429` results and GateLM metadata match invocation logs.
+The E2E suite runs desktop and mobile Chromium projects. It verifies the three audience tools plus the presentation flow from free-form prompt to Cache MISS, repeated-request Cache HIT, and a new request blocked by Rate Limit. Production readiness also requires a real Gateway smoke test confirming that observed results and GateLM metadata match invocation logs.
 
 `test:load:fixture` refuses to run in real mode. It creates 100 independent audience clients, verifies 100 successful fixture requests, activates fixture Rate Limit, verifies 100 limited requests, and checks the authoritative totals before closing the session.
 
-`test:load:audience` models the live room: by default 50 independent audience clients each stay active for 20 to 40 seconds, poll session state every two seconds, and make 8 to 12 sequential request clicks. Every click uses a unique id, is sent exactly once, and can cause at most one Gateway request. The script reports Gateway 429 responses separately from Audience API throttles and refuses external or real-mode targets unless the operator supplies the explicit confirmation flags shown by `--help`.
+`test:load:audience` models the live room: by default 120 independent audience clients each stay active for 10 to 20 seconds, poll session state every two seconds, and make 1 to 2 sequential requests across the same three tools shown in the UI. Every request uses a unique id and safe prompt marker, is sent exactly once, and can cause at most one Gateway request. The script reports Gateway 429 responses separately from Audience API throttles and refuses external or real-mode targets unless the operator supplies the explicit confirmation flags shown by `--help`.
 
 For a deployed rehearsal, first confirm that the dedicated presentation Project uses the intended Mock Provider, create and open a fresh session, then run:
 
@@ -80,7 +82,7 @@ For a deployed rehearsal, first confirm that the dedicated presentation Project 
 npm run test:load:audience -- --origin https://gatelm-audience.vercel.app --session ABCDEF --confirm-host gatelm-audience.vercel.app --allow-real-gateway
 ```
 
-Real mode can reach a billable Provider. The script does not authenticate as the presenter or change GateLM policy; use the actual GateLM dashboard to activate Rate Limit during the 20-to-40-second request window.
+Real mode can reach a billable Provider. The script does not authenticate as the presenter or change GateLM policy; use the actual GateLM dashboard to activate Rate Limit during the 10-to-20-second request window.
 
 The authenticated presenter page only creates an already-open audience session and displays its QR code. It intentionally shows no local statistics or policy controls because the actual GateLM dashboard is the source of truth.
 
@@ -88,4 +90,4 @@ CI runs the TCP adapter contract against a real Redis service and the Upstash ad
 
 `test:smoke:upstash` requires the Upstash backend to be selected. It verifies the live REST database operations used by the store with uniquely prefixed temporary keys and deletes every probe key before exiting. It never prints the REST endpoint or token.
 
-`test:smoke:real` refuses to run unless both the local environment and target server report real mode. It requires configured Gateway and Redis groups, creates a closed-by-default session, opens it, sends exactly one audience request through Gateway, verifies HTTP 200 and one success counter, then closes the session. It can run against local HTTP before deployment; HTTPS deployment security remains a separate readiness requirement. It does not change GateLM Rate Limit policy.
+`test:smoke:real` refuses to run unless both the local environment and target server report real mode. It requires configured Gateway and Redis groups, creates and opens a disposable session, then verifies four real Gateway outcomes: a unique Cache MISS, an identical provider-free Cache HIT, synthetic email/phone redaction, and synthetic credential blocking before the Provider call. It checks the authoritative audience counters and always closes the session. It does not change GateLM Rate Limit policy.
