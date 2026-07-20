@@ -21,6 +21,7 @@ const SECURITY_BLOCK_MESSAGE =
   "가상의 민감정보가 탐지되어 외부 AI로 전달하기 전에 요청을 차단했습니다.";
 const MAX_GATEWAY_RESPONSE_BYTES = 256 * 1024;
 const MAX_PUBLIC_CONTENT_LENGTH = 6000;
+const GATEWAY_STREAM_TIMEOUT_MS = 90_000;
 
 export type GatewayStreamEvent =
   | { type: "delta"; content: string }
@@ -53,8 +54,15 @@ export async function* executeRealGatewayStream(
     headers["X-GateLM-App-Token"] = env.GATELM_GATEWAY_APP_TOKEN;
   }
 
+  let content = "";
+  let trace = unknownTrace();
+  let gatewayRequestId: string | null = null;
+  let streamModelRef: string | null = null;
+  let finishReason: string | null = null;
+  let receivedDone = false;
+
   try {
-    const timeoutSignal = AbortSignal.timeout(30_000);
+    const timeoutSignal = AbortSignal.timeout(GATEWAY_STREAM_TIMEOUT_MS);
     const response = await fetch(endpoint, {
       method: "POST",
       cache: "no-store",
@@ -104,11 +112,8 @@ export async function* executeRealGatewayStream(
       return;
     }
 
-    let content = "";
-    let trace = readGateLMTrace(null, response.headers);
-    let gatewayRequestId = readGatewayRequestId(null, response.headers);
-    let streamModelRef: string | null = null;
-    let receivedDone = false;
+    trace = readGateLMTrace(null, response.headers);
+    gatewayRequestId = readGatewayRequestId(null, response.headers);
 
     for await (const data of readSseData(response.body)) {
       if (data === "[DONE]") {
@@ -124,6 +129,7 @@ export async function* executeRealGatewayStream(
       trace = mergeTrace(trace, readGateLMTrace(payload, response.headers));
       streamModelRef =
         readModelRef(payload) ?? streamModelRef;
+      finishReason = readFinishReason(payload) ?? finishReason;
 
       const delta = readDeltaContent(payload);
       if (!delta || content.length >= MAX_PUBLIC_CONTENT_LENGTH) continue;
@@ -139,7 +145,7 @@ export async function* executeRealGatewayStream(
     }
 
     const normalizedContent = content.trim();
-    if (!receivedDone || !normalizedContent) {
+    if (!normalizedContent) {
       yield {
         type: "complete",
         execution: failedExecution(
@@ -147,6 +153,20 @@ export async function* executeRealGatewayStream(
           gatewayRequestId,
           startedAt,
           trace
+        )
+      };
+      return;
+    }
+
+    if (!receivedDone && !isTerminalFinishReason(finishReason)) {
+      yield {
+        type: "complete",
+        execution: failedExecution(
+          response.status,
+          gatewayRequestId,
+          startedAt,
+          trace,
+          normalizedContent
         )
       };
       return;
@@ -175,13 +195,15 @@ export async function* executeRealGatewayStream(
       }
     };
   } catch {
+    const partialContent = content.trim() || null;
     yield {
       type: "complete",
       execution: failedExecution(
         0,
-        null,
+        gatewayRequestId,
         startedAt,
-        unknownTrace()
+        trace,
+        partialContent
       )
     };
   }
@@ -254,6 +276,20 @@ function readDeltaContent(payload: Record<string, unknown>): string | null {
   return typeof choice.delta.content === "string"
     ? choice.delta.content
     : null;
+}
+
+function readFinishReason(payload: Record<string, unknown>): string | null {
+  if (!Array.isArray(payload.choices)) return null;
+  const choice = payload.choices[0];
+  if (!isRecord(choice) || typeof choice.finish_reason !== "string") {
+    return null;
+  }
+  const finishReason = choice.finish_reason.trim().toLowerCase();
+  return finishReason || null;
+}
+
+function isTerminalFinishReason(value: string | null) {
+  return value === "stop" || value === "length";
 }
 
 function readAssistantContent(payload: unknown): string | null {
@@ -422,12 +458,13 @@ function failedExecution(
   status: number,
   gatewayRequestId: string | null,
   startedAt: number,
-  trace: GateLMTrace
+  trace: GateLMTrace,
+  content: string | null = null
 ): GatewayExecution {
   return {
     status,
     outcome: "failed",
-    content: null,
+    content,
     gatewayRequestId,
     latencyMs: elapsed(startedAt),
     trace

@@ -341,6 +341,123 @@ describe("interactive real Gateway contract", () => {
     });
   });
 
+  it("treats a max-token finish as a completed partial answer", async () => {
+    setRealEnvironment();
+    resetEnvCacheForTests();
+    resetGatewayAdapterForTests();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        [
+          `data: ${JSON.stringify({
+            object: "chat.completion.chunk",
+            model: "gpt-5",
+            choices: [
+              {
+                delta: { content: "Allowed token range response" },
+                finish_reason: null
+              }
+            ]
+          })}\n\n`,
+          `data: ${JSON.stringify({
+            object: "chat.completion.chunk",
+            model: "gpt-5",
+            choices: [{ delta: {}, finish_reason: "length" }]
+          })}\n\n`
+        ].join(""),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "X-GateLM-Request-Id": "request_gateway_max_tokens",
+            "X-GateLM-Cache-Status": "miss"
+          }
+        }
+      )
+    );
+
+    const events = [];
+    for await (const event of getGatewayAdapter().stream!(
+      customerService,
+      customerFixture,
+      "Write a long answer.",
+      "audience-client-max-tokens",
+      false
+    )) {
+      events.push(event);
+    }
+
+    expect(events.at(-1)).toMatchObject({
+      type: "complete",
+      execution: {
+        status: 200,
+        outcome: "success",
+        content: "Allowed token range response",
+        gatewayRequestId: "request_gateway_max_tokens"
+      }
+    });
+  });
+
+  it("keeps streamed content when the upstream stream is interrupted", async () => {
+    setRealEnvironment();
+    resetEnvCacheForTests();
+    resetGatewayAdapterForTests();
+    const encoder = new TextEncoder();
+    let sentDelta = false;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (!sentDelta) {
+              sentDelta = true;
+              controller.enqueue(
+                encoder.encode(
+                  `data: ${JSON.stringify({
+                    object: "chat.completion.chunk",
+                    choices: [
+                      { delta: { content: "Answer generated before interruption" } }
+                    ]
+                  })}\n\n`
+                )
+              );
+              return;
+            }
+            controller.error(new Error("upstream stream interrupted"));
+          }
+        }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "X-GateLM-Request-Id": "request_gateway_interrupted"
+          }
+        }
+      )
+    );
+
+    const events = [];
+    for await (const event of getGatewayAdapter().stream!(
+      customerService,
+      customerFixture,
+      "Write a long answer.",
+      "audience-client-interrupted",
+      false
+    )) {
+      events.push(event);
+    }
+
+    expect(events).toContainEqual({
+      type: "delta",
+      content: "Answer generated before interruption"
+    });
+    expect(events.at(-1)).toMatchObject({
+      type: "complete",
+      execution: {
+        outcome: "failed",
+        content: "Answer generated before interruption"
+      }
+    });
+  });
+
   it("does not mislabel an authorization 403 as a safety block", async () => {
     setRealEnvironment();
     resetEnvCacheForTests();
