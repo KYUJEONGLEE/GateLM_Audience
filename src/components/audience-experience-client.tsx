@@ -1,13 +1,11 @@
 "use client";
 
 import {
-  CalendarDays,
   Check,
   ChartLine,
   CircleAlert,
   Copy,
   DatabaseZap,
-  ListChecks,
   LoaderCircle,
   MessageSquareText,
   RefreshCw,
@@ -55,62 +53,51 @@ type ChatTurn = {
   result?: AudienceRequestResult;
   error?: ApiError;
 };
-type ScheduleStatus = "completed" | "in-progress" | "planned";
-type ScheduleStatusMap = Record<string, ScheduleStatus>;
+type CopySelectionKey = "subject" | "audience" | "tone";
+type CopySelection = Record<CopySelectionKey, string>;
+type CopyOption = { emoji: string; label: string };
 
-const PROJECT_SCHEDULE_ITEMS = [
+const COPY_OPTION_GROUPS: readonly {
+  key: CopySelectionKey;
+  label: string;
+  options: readonly CopyOption[];
+}[] = [
   {
-    id: "requirements",
-    date: "2026-07-20",
-    dateLabel: "7.20",
-    weekday: "MON",
-    title: "요구사항 최종 확인"
+    key: "subject",
+    label: "무엇을 알릴까요?",
+    options: [
+      { emoji: "🚀", label: "신규 서비스" },
+      { emoji: "💡", label: "사내 해커톤" },
+      { emoji: "🙌", label: "채용 행사" },
+      { emoji: "✨", label: "브랜드 캠페인" }
+    ]
   },
   {
-    id: "design",
-    date: "2026-07-21",
-    dateLabel: "7.21",
-    weekday: "TUE",
-    title: "디자인 시안 전달"
+    key: "audience",
+    label: "누구에게 보여줄까요?",
+    options: [
+      { emoji: "🌱", label: "신입 사원" },
+      { emoji: "💼", label: "직장인" },
+      { emoji: "🎓", label: "취업 준비생" },
+      { emoji: "💜", label: "기존 회원" }
+    ]
   },
   {
-    id: "data",
-    date: "2026-07-22",
-    dateLabel: "7.22",
-    weekday: "WED",
-    title: "연동 데이터 검수"
-  },
-  {
-    id: "qa",
-    date: "2026-07-23",
-    dateLabel: "7.23",
-    weekday: "THU",
-    title: "최종 QA 결과 공유"
-  },
-  {
-    id: "guide",
-    date: "2026-07-24",
-    dateLabel: "7.24",
-    weekday: "FRI",
-    title: "운영 가이드 전달"
+    key: "tone",
+    label: "어떤 느낌으로?",
+    options: [
+      { emoji: "😄", label: "유쾌하게" },
+      { emoji: "💜", label: "감성적으로" },
+      { emoji: "✅", label: "신뢰감 있게" },
+      { emoji: "⚡", label: "강렬하게" }
+    ]
   }
 ] as const;
 
-const PROJECT_STATUS_OPTIONS: readonly {
-  label: string;
-  value: ScheduleStatus;
-}[] = [
-  { label: "예정", value: "planned" },
-  { label: "작업 중", value: "in-progress" },
-  { label: "완료", value: "completed" }
-];
-
-const INITIAL_SCHEDULE_STATUSES: ScheduleStatusMap = {
-  requirements: "completed",
-  design: "completed",
-  data: "in-progress",
-  qa: "planned",
-  guide: "planned"
+const INITIAL_COPY_SELECTION: CopySelection = {
+  subject: "신규 서비스",
+  audience: "직장인",
+  tone: "유쾌하게"
 };
 
 export function AudienceExperienceClient({
@@ -126,8 +113,9 @@ export function AudienceExperienceClient({
   const [chartInitialValues, setChartInitialValues] = useState<number[]>(
     () => [...CHART_INITIAL_VALUES]
   );
-  const [scheduleStatuses, setScheduleStatuses] =
-    useState<ScheduleStatusMap>(() => ({ ...INITIAL_SCHEDULE_STATUSES }));
+  const [copySelection, setCopySelection] = useState<CopySelection>(() => ({
+    ...INITIAL_COPY_SELECTION
+  }));
   const [clientReady, setClientReady] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -405,17 +393,17 @@ export function AudienceExperienceClient({
         activeExperience.id === "meeting-summary"
           ? "분석 결과"
           : activeExperience.id === "email-translation"
-            ? "일정 공유 문안"
+            ? "완성된 카피"
             : "처리 결과"
       }
       emptyLabel={
         activeExperience.id === "email-translation"
-          ? "업무 상태를 선택하고 요약 버튼을 눌러 주세요."
+          ? "원하는 조합을 고르고 카피를 뽑아 보세요."
           : undefined
       }
       pendingLabel={
         activeExperience.id === "email-translation"
-          ? "공유 문안을 작성하고 있습니다"
+          ? "선택한 조합으로 카피를 만들고 있습니다"
           : undefined
       }
       turn={latestActiveTurn}
@@ -590,22 +578,23 @@ export function AudienceExperienceClient({
           </>
         ) : (
           <>
-            <ProjectSchedule
+            <CopyMaker
               disabled={!requestAvailable}
               isClosed={isClosed}
               onGenerate={() =>
                 void submitRequest(
-                  buildClientSchedulePrompt(scheduleStatuses),
+                  buildCopyPrompt(copySelection),
                   activeExperience
                 )
               }
-              onStatusChange={(itemId, status) =>
-                setScheduleStatuses((current) => ({
+              onSelectionChange={(key, value) =>
+                setCopySelection((current) => ({
                   ...current,
-                  [itemId]: status
+                  [key]: value
                 }))
               }
-              statuses={scheduleStatuses}
+              onShuffle={() => setCopySelection(createRandomCopySelection())}
+              selection={copySelection}
               submitting={submitting}
             />
 
@@ -712,90 +701,104 @@ function ExperienceIcon({
     return <ChartLine aria-hidden="true" size={size} />;
   }
   if (experienceId === "email-translation") {
-    return <CalendarDays aria-hidden="true" size={size} />;
+    return <Sparkles aria-hidden="true" size={size} />;
   }
   return <MessageSquareText aria-hidden="true" size={size} />;
 }
 
-function ProjectSchedule({
+function CopyMaker({
   disabled,
   isClosed,
   onGenerate,
-  onStatusChange,
-  statuses,
+  onSelectionChange,
+  onShuffle,
+  selection,
   submitting
 }: {
   disabled: boolean;
   isClosed: boolean;
   onGenerate: () => void;
-  onStatusChange: (itemId: string, status: ScheduleStatus) => void;
-  statuses: ScheduleStatusMap;
+  onSelectionChange: (key: CopySelectionKey, value: string) => void;
+  onShuffle: () => void;
+  selection: CopySelection;
   submitting: boolean;
 }) {
-  const completedCount = PROJECT_SCHEDULE_ITEMS.filter(
-    (item) => statuses[item.id] === "completed"
-  ).length;
+  const selectedSubject = COPY_OPTION_GROUPS[0].options.find(
+    (option) => option.label === selection.subject
+  );
 
   return (
-    <div className="audience-schedule-workspace">
-      <header className="audience-schedule-heading">
-        <div className="audience-schedule-heading-main">
-          <span aria-hidden="true" className="audience-schedule-heading-icon">
-            <ListChecks size={21} />
+    <div className="audience-copy-workspace">
+      <header className="audience-copy-heading">
+        <div className="audience-copy-heading-main">
+          <span aria-hidden="true" className="audience-copy-heading-icon">
+            <Sparkles size={21} />
           </span>
-          <div className="audience-schedule-heading-copy">
-            <h2>To Do List</h2>
-            <p>7.20 – 7.24</p>
+          <div className="audience-copy-heading-copy">
+            <h2>AI 카피 자판기</h2>
+            <p>세 가지만 고르면 바로 완성</p>
           </div>
         </div>
-        <span className="audience-schedule-progress">
-          {completedCount} / {PROJECT_SCHEDULE_ITEMS.length} 완료
-        </span>
+        <button
+          className="audience-copy-shuffle"
+          disabled={isClosed || submitting}
+          onClick={onShuffle}
+          type="button"
+        >
+          <RefreshCw aria-hidden="true" size={14} />
+          랜덤
+        </button>
       </header>
 
-      <section
-        aria-label="7월 20일부터 24일까지 할 일 목록"
-        className="audience-schedule-list"
-      >
-        {PROJECT_SCHEDULE_ITEMS.map((item) => (
-          <article className="audience-schedule-item" key={item.id}>
-            <div className="audience-schedule-item-main">
-              <span className="audience-schedule-day">
-                <b>{item.weekday}</b>
-                <time dateTime={item.date}>{item.dateLabel}</time>
-              </span>
-              <strong>{item.title}</strong>
-            </div>
-            <div
-              aria-label={item.title + " 진행 상태"}
-              className="audience-schedule-status-control"
-              role="group"
-            >
-              {PROJECT_STATUS_OPTIONS.map((option) => {
-                const selected = statuses[item.id] === option.value;
+      <div className="audience-copy-display" aria-live="polite">
+        <span aria-hidden="true" className="audience-copy-display-emoji">
+          {selectedSubject?.emoji ?? "✨"}
+        </span>
+        <div>
+          <strong>{selection.subject}</strong>
+          <span>
+            {selection.audience} · {selection.tone}
+          </span>
+        </div>
+        <span aria-hidden="true" className="audience-copy-display-sparkle">
+          ✦
+        </span>
+      </div>
+
+      <div className="audience-copy-options">
+        {COPY_OPTION_GROUPS.map((group, groupIndex) => (
+          <fieldset className="audience-copy-option-group" key={group.key}>
+            <legend>
+              <span>{String(groupIndex + 1).padStart(2, "0")}</span>
+              {group.label}
+            </legend>
+            <div className="audience-copy-option-list">
+              {group.options.map((option) => {
+                const selected = selection[group.key] === option.label;
                 return (
                   <button
                     aria-pressed={selected}
                     data-active={selected}
-                    data-status={option.value}
                     disabled={isClosed || submitting}
-                    key={option.value}
-                    onClick={() => onStatusChange(item.id, option.value)}
+                    key={option.label}
+                    onClick={() =>
+                      onSelectionChange(group.key, option.label)
+                    }
                     type="button"
                   >
-                    <span aria-hidden="true" />
+                    <span aria-hidden="true">{option.emoji}</span>
                     {option.label}
                   </button>
                 );
               })}
             </div>
-          </article>
+          </fieldset>
         ))}
-      </section>
+      </div>
 
       {isClosed && <ClosedStatus />}
       <button
-        className="audience-schedule-generate"
+        className="audience-copy-generate"
         disabled={disabled}
         onClick={onGenerate}
         type="button"
@@ -805,10 +808,20 @@ function ProjectSchedule({
         ) : (
           <Sparkles size={18} />
         )}
-        AI로 진행 현황 요약하기
+        카피 뽑기
       </button>
     </div>
   );
+}
+
+function createRandomCopySelection(): CopySelection {
+  return Object.fromEntries(
+    COPY_OPTION_GROUPS.map((group) => {
+      const option =
+        group.options[Math.floor(Math.random() * group.options.length)]!;
+      return [group.key, option.label];
+    })
+  ) as CopySelection;
 }
 
 const CHART_INITIAL_VALUES = [50, 50, 50, 50, 50, 50];
@@ -1376,25 +1389,13 @@ function AssistantResponse({
   );
 }
 
-function buildClientSchedulePrompt(statuses: ScheduleStatusMap) {
-  const statusLabels: Record<ScheduleStatus, string> = {
-    completed: "완료",
-    "in-progress": "작업 중",
-    planned: "예정"
-  };
-  const scheduleLines = PROJECT_SCHEDULE_ITEMS.map(
-    (item) =>
-      item.dateLabel +
-      " | " +
-      item.title +
-      " | " +
-      statusLabels[statuses[item.id] ?? "planned"]
-  );
-
+function buildCopyPrompt(selection: CopySelection) {
   return [
-    "다음 업무별 진행 상태와 예정일을 정중한 공유 문안으로 작성하세요. '협력사', '고객사', '여러분'처럼 수신자를 특정하는 호칭은 쓰지 마세요.",
-    ...scheduleLines,
-    "'안녕하세요.'로 시작하고 완료된 업무, 작업 중인 업무, 예정된 업무를 구분하세요. 제공되지 않은 변경이나 사유는 추측하지 마세요."
+    "다음 선택을 바탕으로 실제 게시물에 바로 쓸 수 있는 짧고 인상적인 한국어 카피를 작성하세요.",
+    "알릴 내용: " + selection.subject,
+    "대상: " + selection.audience,
+    "분위기: " + selection.tone,
+    "선택한 조합에 어울리는 형식을 자유롭게 고르세요. 짧은 제목과 본문, 자연스러운 행동 유도 문구가 드러나게 하되 작성 과정은 설명하지 마세요. 제공되지 않은 날짜, 가격, 혜택이나 수치는 만들지 마세요."
   ]
     .join("\n")
     .slice(0, 300);
