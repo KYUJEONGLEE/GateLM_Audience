@@ -52,6 +52,7 @@ describe("Upstash REST audience store", () => {
       content: null,
       gatewayRequestId: "gateway-upstash-request",
       latencyMs: 8,
+      ttftMs: null,
       trace: {
         cacheStatus: "bypass",
         maskingAction: "none",

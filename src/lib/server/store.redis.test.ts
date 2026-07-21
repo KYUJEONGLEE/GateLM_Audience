@@ -43,6 +43,7 @@ describeRedis("standard Redis audience store", () => {
       content: "Redis integration response",
       gatewayRequestId: "gateway-integration-request",
       latencyMs: 12,
+      ttftMs: 5,
       trace: {
         cacheStatus: "miss",
         maskingAction: "none",

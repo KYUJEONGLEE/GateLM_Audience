@@ -72,6 +72,7 @@ export type AudienceRequestResult = {
   content: string | null;
   gatewayRequestId: string | null;
   latencyMs: number;
+  ttftMs: number | null;
   trace: GateLMTrace;
 };
 

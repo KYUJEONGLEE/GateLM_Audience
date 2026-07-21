@@ -21,7 +21,6 @@ import {
   getAudienceFixture
 } from "@/lib/shared/services";
 import {
-  SERVICE_IDS,
   getOperationalState,
   type AudienceRequestResult
 } from "@/lib/shared/types";
@@ -31,7 +30,7 @@ const requestSchema = z.object({
   fixtureId: z.string().regex(/^[a-z0-9-]{1,64}$/),
   prompt: z.string().trim().min(2).max(300),
   sessionCode: z.string().regex(/^[2-9A-HJ-NP-Z]{6}$/),
-  serviceId: z.enum(SERVICE_IDS)
+  serviceId: z.literal("customer-reply")
 }).strict();
 
 export async function POST(request: NextRequest) {

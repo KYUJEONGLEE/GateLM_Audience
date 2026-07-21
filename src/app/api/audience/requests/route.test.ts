@@ -33,6 +33,7 @@ describe("audience request route", () => {
       content: "Gateway success",
       gatewayRequestId: "request-1",
       latencyMs: 12,
+      ttftMs: 7,
       trace: successTrace
     });
     setGatewayAdapterForTests({ execute });
@@ -76,6 +77,7 @@ describe("audience request route", () => {
         content: "policy",
         gatewayRequestId: "request-429",
         latencyMs: 8,
+        ttftMs: null,
         trace: {
           ...successTrace,
           cacheStatus: "bypass",
@@ -101,9 +103,7 @@ describe("audience request route", () => {
   });
 
   it.each([
-    ["customer-reply", "customer-reply-01"],
-    ["meeting-summary", "meeting-summary-01"],
-    ["email-translation", "email-translation-01"]
+    ["customer-reply", "customer-reply-01"]
   ] as const)(
     "streams Gateway deltas for %s and records the final result once",
     async (serviceId, fixtureId) => {
@@ -121,6 +121,7 @@ describe("audience request route", () => {
           content: "GateLM stream",
           gatewayRequestId: "request-stream-1",
           latencyMs: 18,
+          ttftMs: 6,
           trace: successTrace
         }
       };
@@ -158,6 +159,26 @@ describe("audience request route", () => {
       cacheMiss: 1,
       providerCalled: 1
     });
+  });
+
+  it("rejects removed audience tool service IDs", async () => {
+    const execute = vi.fn<GatewayAdapter["execute"]>();
+    setGatewayAdapterForTests({ execute });
+    const session = await getAudienceStore().createSession();
+    await getAudienceStore().updateSession(session.id, { access: "OPEN" });
+
+    const response = await POST(
+      requestFor(
+        session.code,
+        clientRequestId,
+        "meeting-summary-01",
+        false,
+        "meeting-summary"
+      )
+    );
+
+    expect(response.status).toBe(400);
+    expect(execute).not.toHaveBeenCalled();
   });
 
   it("does not call Gateway when the session is closed", async () => {

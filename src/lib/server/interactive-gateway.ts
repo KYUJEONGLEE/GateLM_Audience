@@ -28,6 +28,7 @@ export type GatewayExecution = {
   content: string | null;
   gatewayRequestId: string | null;
   latencyMs: number;
+  ttftMs: number | null;
   trace: GateLMTrace;
 };
 
@@ -76,6 +77,7 @@ class FixtureGatewayAdapter implements GatewayAdapter {
         content: POLICY_LIMIT_MESSAGE,
         gatewayRequestId: `fixture-${randomUUID()}`,
         latencyMs: elapsed(startedAt),
+        ttftMs: null,
         trace: fixtureTrace(routing, "bypass", "none", false, "0")
       };
     }
@@ -88,6 +90,7 @@ class FixtureGatewayAdapter implements GatewayAdapter {
         content: SECURITY_BLOCK_MESSAGE,
         gatewayRequestId: `fixture-${randomUUID()}`,
         latencyMs: elapsed(startedAt),
+        ttftMs: null,
         trace: fixtureTrace(routing, "bypass", "blocked", false, "0")
       };
     }
@@ -102,6 +105,7 @@ class FixtureGatewayAdapter implements GatewayAdapter {
         content: cached,
         gatewayRequestId: `fixture-${randomUUID()}`,
         latencyMs: elapsed(startedAt),
+        ttftMs: 0,
         trace: fixtureTrace(routing, "hit", "none", false, "0")
       };
     }
@@ -109,13 +113,15 @@ class FixtureGatewayAdapter implements GatewayAdapter {
     await delay(520);
     const content = buildFixtureResponse(service.id, prompt);
     this.cache.set(cacheKey, content);
+    const latencyMs = elapsed(startedAt);
 
     return {
       status: 200,
       outcome: "success",
       content,
       gatewayRequestId: `fixture-${randomUUID()}`,
-      latencyMs: elapsed(startedAt),
+      latencyMs,
+      ttftMs: latencyMs,
       trace: fixtureTrace(routing, "miss", "none", true, "0.00042")
     };
   }
@@ -223,12 +229,14 @@ class RealGatewayAdapter implements GatewayAdapter {
         if (!content) {
           return failedExecution(response.status, gatewayRequestId, startedAt, trace);
         }
+        const latencyMs = elapsed(startedAt);
         return {
           status: 200,
           outcome: "success",
           content,
           gatewayRequestId,
-          latencyMs: elapsed(startedAt),
+          latencyMs,
+          ttftMs: trace.cacheStatus === "hit" ? 0 : latencyMs,
           trace
         };
       }
@@ -240,6 +248,7 @@ class RealGatewayAdapter implements GatewayAdapter {
           content: POLICY_LIMIT_MESSAGE,
           gatewayRequestId,
           latencyMs: elapsed(startedAt),
+          ttftMs: null,
           trace
         };
       }
@@ -251,6 +260,7 @@ class RealGatewayAdapter implements GatewayAdapter {
           content: SECURITY_BLOCK_MESSAGE,
           gatewayRequestId,
           latencyMs: elapsed(startedAt),
+          ttftMs: null,
           trace: { ...trace, maskingAction: "blocked", providerCalled: false }
         };
       }
@@ -391,6 +401,7 @@ function failedExecution(
     content: null,
     gatewayRequestId,
     latencyMs: elapsed(startedAt),
+    ttftMs: null,
     trace
   };
 }

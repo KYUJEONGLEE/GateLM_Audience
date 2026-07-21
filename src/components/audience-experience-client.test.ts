@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   ChatMarkdown,
   formatModel,
+  formatResponseTime,
   getAudienceSafetyPresentation,
   readAudienceEventStream,
   shouldShowResponseModel
@@ -52,6 +53,18 @@ describe("audience model label", () => {
   });
 });
 
+describe("audience response timing", () => {
+  it("labels measured TTFT instead of total request duration", () => {
+    expect(formatResponseTime(84, 350)).toBe("첫 응답까지 84ms");
+    expect(formatResponseTime(1_250, 3_000)).toBe("첫 응답까지 1.3초");
+  });
+
+  it("keeps the total-duration fallback when TTFT is unavailable", () => {
+    expect(formatResponseTime(null, 350)).toBe("350ms 소요");
+    expect(formatResponseTime(undefined, 350)).toBe("350ms 소요");
+  });
+});
+
 describe("audience response stream", () => {
   it("appends deltas and returns the final GateLM result", async () => {
     const result: AudienceRequestResult = {
@@ -64,6 +77,7 @@ describe("audience response stream", () => {
       content: "안녕하세요",
       gatewayRequestId: "request-stream-1",
       latencyMs: 120,
+      ttftMs: 84,
       trace: {
         cacheStatus: "miss",
         maskingAction: "none",

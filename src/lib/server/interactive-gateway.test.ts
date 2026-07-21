@@ -59,6 +59,8 @@ describe("interactive fixture Gateway", () => {
         estimatedCostUsd: "0"
       }
     });
+    expect(first.ttftMs).toBe(first.latencyMs);
+    expect(second.ttftMs).toBe(0);
     expect(second.latencyMs).toBeLessThan(first.latencyMs);
   });
 
@@ -303,8 +305,15 @@ describe("interactive real Gateway contract", () => {
       },
       false
     );
-    const events = [];
-    for await (const event of stream) events.push(event);
+    const iterator = stream[Symbol.asyncIterator]();
+    const firstEvent = await iterator.next();
+    const events = firstEvent.done ? [] : [firstEvent.value];
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    for (;;) {
+      const event = await iterator.next();
+      if (event.done) break;
+      events.push(event.value);
+    }
 
     expect(events.filter((event) => event.type === "delta")).toEqual([
       { type: "delta", content: "안녕" },
@@ -317,6 +326,8 @@ describe("interactive real Gateway contract", () => {
         outcome: "success",
         content: "안녕하세요",
         gatewayRequestId: "request_gateway_stream",
+        latencyMs: expect.any(Number),
+        ttftMs: expect.any(Number),
         trace: {
           cacheStatus: "miss",
           maskingAction: "none",
@@ -325,6 +336,15 @@ describe("interactive real Gateway contract", () => {
         }
       }
     });
+
+    const completeEvent = events.at(-1);
+    if (!completeEvent || completeEvent.type !== "complete") {
+      throw new Error("Expected a completed Gateway stream");
+    }
+    expect(completeEvent.execution.ttftMs).not.toBeNull();
+    expect(completeEvent.execution.latencyMs).toBeGreaterThan(
+      completeEvent.execution.ttftMs ?? Number.POSITIVE_INFINITY
+    );
 
     const [, init] = fetchMock.mock.calls[0]!;
     const requestBody = JSON.parse(String(init?.body)) as Record<
@@ -338,6 +358,52 @@ describe("interactive real Gateway contract", () => {
     expect(requestBody).toMatchObject({
       stream: true,
       metadata: { endUserId: "사원02" }
+    });
+  });
+
+  it("reports a cached stream with the dashboard TTFT convention", async () => {
+    setRealEnvironment();
+    resetEnvCacheForTests();
+    resetGatewayAdapterForTests();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        [
+          `data: ${JSON.stringify({
+            object: "chat.completion.chunk",
+            model: "gpt-5",
+            choices: [{ delta: { content: "cached answer" } }]
+          })}\n\n`,
+          "data: [DONE]\n\n"
+        ].join(""),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "X-GateLM-Cache-Status": "hit"
+          }
+        }
+      )
+    );
+
+    const events = [];
+    for await (const event of getGatewayAdapter().stream!(
+      customerService,
+      customerFixture,
+      "Repeat this request.",
+      "audience-client-cache-hit",
+      false
+    )) {
+      events.push(event);
+    }
+
+    expect(events.at(-1)).toMatchObject({
+      type: "complete",
+      execution: {
+        outcome: "success",
+        content: "cached answer",
+        ttftMs: 0,
+        trace: { cacheStatus: "hit", providerCalled: false }
+      }
     });
   });
 

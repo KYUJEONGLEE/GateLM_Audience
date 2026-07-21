@@ -2,11 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-const SERVICE_IDS = [
-  "customer-reply",
-  "meeting-summary",
-  "email-translation"
-];
+const SERVICE_IDS = ["customer-reply"];
 const MAX_PARTICIPANTS = 500;
 const MAX_REQUESTS_PER_PARTICIPANT = 3;
 const HARD_MAX_GATEWAY_REQUESTS = 1_500;
@@ -162,7 +158,7 @@ async function runParticipantClicks({
         body: JSON.stringify({
           clientRequestId: randomUUID(),
           fixtureId,
-          prompt: promptFor(serviceId, plan.participantIndex, requestIndex),
+          prompt: promptFor(plan.participantIndex, requestIndex),
           sessionCode: options.sessionCode,
           serviceId
         })
@@ -260,23 +256,9 @@ function classifyResponse(response, body) {
   return "otherResponses";
 }
 
-function promptFor(serviceId, participantIndex, requestIndex) {
-  const marker = `${participantIndex + 1}-${requestIndex + 1}`;
-
-  if (serviceId === "meeting-summary") {
-    const values = Array.from(
-      { length: 6 },
-      (_, monthIndex) => 25 + ((participantIndex * 7 + requestIndex * 11 + monthIndex * 13) % 71)
-    );
-    return `Analyze January-to-June new-customer counts: ${values.join(", ")}. Write no more than four sentences. Load marker: ${marker}.`;
-  }
-
-  if (serviceId === "email-translation") {
-    const designStatus = participantIndex % 2 === 0 ? "in progress" : "scheduled";
-    return `Write a concise client-facing schedule update: content collection=completed; design=${designStatus}; data review=in progress; guide=scheduled; training=scheduled. Load marker: ${marker}.`;
-  }
-
-  return `Give two practical tips for prioritizing today's work. Load marker: ${marker}.`;
+function promptFor(participantIndex, requestIndex) {
+  const marker = String(participantIndex + 1) + "-" + String(requestIndex + 1);
+  return "Give two practical tips for prioritizing today's work. Load marker: " + marker + ".";
 }
 
 function createMetrics() {

@@ -60,6 +60,7 @@ export async function* executeRealGatewayStream(
   let streamModelRef: string | null = null;
   let finishReason: string | null = null;
   let receivedDone = false;
+  let firstContentLatencyMs: number | null = null;
 
   try {
     const timeoutSignal = AbortSignal.timeout(GATEWAY_STREAM_TIMEOUT_MS);
@@ -140,6 +141,7 @@ export async function* executeRealGatewayStream(
       );
       content += publicDelta;
       if (publicDelta) {
+        firstContentLatencyMs ??= elapsed(startedAt);
         yield { type: "delta", content: publicDelta };
       }
     }
@@ -166,7 +168,8 @@ export async function* executeRealGatewayStream(
           gatewayRequestId,
           startedAt,
           trace,
-          normalizedContent
+          normalizedContent,
+          firstContentLatencyMs
         )
       };
       return;
@@ -191,6 +194,7 @@ export async function* executeRealGatewayStream(
         content: normalizedContent,
         gatewayRequestId,
         latencyMs: elapsed(startedAt),
+        ttftMs: completedTrace.cacheStatus === "hit" ? 0 : firstContentLatencyMs,
         trace: completedTrace
       }
     };
@@ -203,7 +207,8 @@ export async function* executeRealGatewayStream(
         gatewayRequestId,
         startedAt,
         trace,
-        partialContent
+        partialContent,
+        firstContentLatencyMs
       )
     };
   }
@@ -322,12 +327,14 @@ function executionFromJsonResponse(
   if (response.status === 200) {
     const content = readAssistantContent(payload);
     if (content) {
+      const latencyMs = elapsed(startedAt);
       return {
         status: 200,
         outcome: "success",
         content,
         gatewayRequestId,
-        latencyMs: elapsed(startedAt),
+        latencyMs,
+        ttftMs: trace.cacheStatus === "hit" ? 0 : latencyMs,
         trace
       };
     }
@@ -340,6 +347,7 @@ function executionFromJsonResponse(
       content: POLICY_LIMIT_MESSAGE,
       gatewayRequestId,
       latencyMs: elapsed(startedAt),
+      ttftMs: null,
       trace
     };
   }
@@ -351,6 +359,7 @@ function executionFromJsonResponse(
       content: SECURITY_BLOCK_MESSAGE,
       gatewayRequestId,
       latencyMs: elapsed(startedAt),
+      ttftMs: null,
       trace: { ...trace, maskingAction: "blocked", providerCalled: false }
     };
   }
@@ -459,7 +468,8 @@ function failedExecution(
   gatewayRequestId: string | null,
   startedAt: number,
   trace: GateLMTrace,
-  content: string | null = null
+  content: string | null = null,
+  ttftMs: number | null = null
 ): GatewayExecution {
   return {
     status,
@@ -467,6 +477,7 @@ function failedExecution(
     content,
     gatewayRequestId,
     latencyMs: elapsed(startedAt),
+    ttftMs,
     trace
   };
 }

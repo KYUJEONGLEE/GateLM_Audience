@@ -7,7 +7,7 @@ const presenterSecret =
 test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", async ({
   context,
   page
-}) => {
+}, testInfo) => {
   const consoleErrors: string[] = [];
   collectConsoleErrors(page, consoleErrors);
 
@@ -67,91 +67,13 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   await expect(audienceTitle).toBeVisible();
   await expect(audience.getByText("AI 요청이 대시보드에 집계됩니다")).toBeVisible();
 
-  const serviceTabs = audience.getByRole("tab");
-  await expect(serviceTabs).toHaveCount(3);
-  const chatbotTab = audience.getByRole("tab", { name: "사내 챗봇" });
-  const chartTab = audience.getByRole("tab", { name: "차트 분석" });
-  const scheduleTab = audience.getByRole("tab", { name: "일정 공유" });
-  await expect(chatbotTab).toHaveAttribute("aria-selected", "true");
-  await expect(chartTab).toHaveAttribute("aria-selected", "false");
-  await expect(scheduleTab).toHaveAttribute("aria-selected", "false");
-
-  await chartTab.click();
-  await expect(chartTab).toHaveAttribute("aria-selected", "true");
+  await expect(audience.getByRole("tab")).toHaveCount(0);
   await expect(
     audience.getByRole("heading", { name: "신규 회원 가입 분석" })
-  ).toBeVisible();
-  const chartPoints = audience.getByRole("slider");
-  await expect(chartPoints).toHaveCount(6);
-  const firstPointValue = Number(
-    await chartPoints.first().getAttribute("aria-valuenow")
-  );
-  expect(firstPointValue).toBeGreaterThanOrEqual(20);
-  expect(firstPointValue).toBeLessThanOrEqual(80);
-  await chartPoints.first().press("ArrowUp");
-  await expect(chartPoints.first()).toHaveAttribute(
-    "aria-valuenow",
-    String(firstPointValue + 5)
-  );
-  const chartAnalyzeButton = audience.getByRole("button", {
-    name: "AI로 가입 추이 분석하기"
-  });
-  await expect(chartAnalyzeButton).toBeEnabled();
-  await chartAnalyzeButton.click();
+  ).toHaveCount(0);
   await expect(
-    audience.getByRole("button", { name: "AI 응답 복사" })
-  ).toBeVisible();
-  expect(requestedServiceIds).toEqual(["meeting-summary"]);
-  expect(requestedAcceptHeaders).toEqual(["text/event-stream"]);
-  audienceRequestCount = 0;
-  requestedPrompts.length = 0;
-  requestedServiceIds.length = 0;
-  requestedAcceptHeaders.length = 0;
-
-  await scheduleTab.click();
-  await expect(scheduleTab).toHaveAttribute("aria-selected", "true");
-  await expect(
-    audience.getByRole("heading", { name: "To Do List" })
-  ).toBeVisible();
-  await expect(audience.locator(".audience-calendar")).toHaveCount(0);
-  await expect(audience.locator(".audience-schedule-item")).toHaveCount(5);
-
-  const reviewStatus = audience.getByRole("group", {
-    name: "연동 데이터 검수 진행 상태"
-  });
-  await expect(
-    reviewStatus.getByRole("button", { name: "작업 중" })
-  ).toHaveAttribute("aria-pressed", "true");
-  await reviewStatus.getByRole("button", { name: "완료" }).click();
-  await expect(
-    reviewStatus.getByRole("button", { name: "완료" })
-  ).toHaveAttribute("aria-pressed", "true");
-
-  const scheduleSummaryButton = audience.getByRole("button", {
-    name: "AI로 진행 현황 요약하기"
-  });
-  await expect(scheduleSummaryButton).toBeEnabled();
-  await expect(scheduleSummaryButton).toBeInViewport();
-  await scheduleSummaryButton.click();
-
-  const sharedSummary = audience.getByText(
-    "안녕하세요. 업무별 진행 현황을 공유드립니다."
-  );
-  await expect(sharedSummary).toBeVisible();
-  await expect(sharedSummary).toBeInViewport();
-  await expect(
-    audience.getByRole("button", { name: "AI 응답 복사" })
-  ).toBeVisible();
-  expect(requestedServiceIds).toEqual(["email-translation"]);
-  expect(requestedAcceptHeaders).toEqual(["text/event-stream"]);
-  audienceRequestCount = 0;
-  requestedPrompts.length = 0;
-  requestedServiceIds.length = 0;
-  requestedAcceptHeaders.length = 0;
-
-  await chatbotTab.click();
-  await expect(chatbotTab).toHaveAttribute("aria-selected", "true");
-
+    audience.getByRole("heading", { name: "AI 카피 자판기" })
+  ).toHaveCount(0);
   const titleLineCount = await audience.locator(".audience-chat-heading p").evaluate((element) => {
     const range = document.createRange();
     range.selectNodeContents(element);
@@ -162,7 +84,11 @@ test("audience sends a free prompt, gets a cache hit, then sees GateLM 429", asy
   expect(titleLineCount).toBe(1);
   await expectNoHorizontalOverflow(audience);
 
-  const prompt = "Redis 연결 지연이 증가했을 때 확인 순서를 알려줘.";
+  const prompt =
+    "Redis 연결 지연이 증가했을 때 확인 순서를 알려줘. E2E " +
+    testInfo.project.name +
+    "-" +
+    Date.now();
   const textarea = audience.getByLabel("메시지");
   await textarea.fill(prompt);
   expect(audienceRequestCount).toBe(0);

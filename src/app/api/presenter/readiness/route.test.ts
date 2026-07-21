@@ -16,10 +16,6 @@ describe("presenter readiness route", () => {
     process.env.APP_ORIGIN = "https://audience.example.test";
     process.env.GATELM_GATEWAY_BASE_URL = "https://gateway.example.test";
     process.env.GATELM_GATEWAY_API_KEY = "gateway-key-never-return-this-value";
-    process.env.GATELM_CHART_GATEWAY_API_KEY =
-      "chart-key-never-return-this-value";
-    process.env.GATELM_SCHEDULE_GATEWAY_API_KEY =
-      "schedule-key-never-return-this-value";
     process.env.REDIS_URL =
       "redis://default:redis-password-never-return-this-value@redis.example.test:6379";
     process.env.GATELM_CONTROL_PLANE_BASE_URL = "https://control.example.test";
@@ -36,14 +32,12 @@ describe("presenter readiness route", () => {
     expect(response.status).toBe(200);
     expect(body).toContain('"liveAudienceReady":true');
     expect(body).toContain('"livePolicyControlReady":true');
-    expect(body).toContain('"id":"gateway","ready":true,"configuredCount":4,"requiredCount":4');
+    expect(body).toContain('"id":"gateway","ready":true,"configuredCount":2,"requiredCount":2');
     expect(body).toContain(
       '"id":"shared-state","ready":true,"configuredCount":1,"requiredCount":1'
     );
     for (const forbidden of [
       "gateway-key-never-return-this-value",
-      "chart-key-never-return-this-value",
-      "schedule-key-never-return-this-value",
       "redis-password-never-return-this-value",
       "session-never-return-this-value",
       "gateway.example.test",
